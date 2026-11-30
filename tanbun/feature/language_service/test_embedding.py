@@ -111,3 +111,24 @@ def test_current_line_unicode_ranges_crlf_and_invalid_lines():
     ) == (1, 3, 5)
     assert complete_embeddings(text, -1, dictionary).edits == ()
     assert complete_embeddings(text, 99, dictionary).edits == ()
+
+
+def test_current_document_definition_shadows_same_name_in_other_files():
+    """別の本の同名用語は、現在の文書にある用語の重複ではない."""
+    current = SourceDocument("current", "記憶: この本の説明\n記憶と外部用語")
+    other = SourceDocument("other", "記憶: 別の本の説明\n外部用語: 説明")
+    dictionary = build_term_dictionary((other, current), current_uri=current.uri)
+    assert [location.uri for location in dictionary["記憶"]] == [current.uri]
+    assert [location.uri for location in dictionary["外部用語"]] == [other.uri]
+    result = complete_embeddings(current.text, 1, dictionary)
+    assert result.warning is None
+    assert [edit.new_text for edit in result.edits] == ["{記憶}", "{外部用語}"]
+
+
+def test_current_document_real_duplicates_still_abort():
+    """ローカル優先でも、現在文書の実際の再定義は隠さない."""
+    current = SourceDocument("current", "記憶: 一\n記憶: 二\n記憶")
+    dictionary = build_term_dictionary((current,), current_uri=current.uri)
+    result = complete_embeddings(current.text, 2, dictionary)
+    assert result.ambiguous_terms == ("記憶",)
+    assert result.edits == ()

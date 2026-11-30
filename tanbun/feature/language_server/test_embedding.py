@@ -63,14 +63,12 @@ def test_duplicate_used_term_disables_all_edits_and_warns_only_on_invocation(
     tmp_path,
     automatic,
 ):
-    """異なるファイルの再定義を検出し、自動問い合わせ時はポップアップしない."""
+    """ローカル定義がなく外部候補が複数なら、自動問い合わせ以外で警告する."""
     (tmp_path / "terms.kn").write_text("# source\n  記憶: 別の定義\n")
-    server, identifier = server_with_document(
-        tmp_path,
-        "# title\n  記憶: 説明\n  記憶\n",
-    )
+    (tmp_path / "other.kn").write_text("# other\n  記憶: さらに別の定義\n")
+    server, identifier = server_with_document(tmp_path, "# title\n  記憶\n")
     server.window_show_message = Mock()
-    [action] = actions(server, identifier, 2, automatic=automatic)
+    [action] = actions(server, identifier, 1, automatic=automatic)
     assert action.edit is None
     assert action.command is None
     assert "記憶" in action.disabled.reason
@@ -111,3 +109,17 @@ def test_versioned_edits_protect_unsaved_target_version(tmp_path):
     assert change.text_document.uri == identifier.uri
     assert change.text_document.version == 2
     assert change.edits[0].new_text == "{記憶}"
+
+
+def test_local_definition_is_not_ambiguous_with_same_name_in_another_book(tmp_path):
+    """定義ジャンプ同様、別文書にある同名定義より現在文書を優先する."""
+    (tmp_path / "other.kn").write_text("# other\n  記憶: 別の本の説明\n")
+    server, identifier = server_with_document(
+        tmp_path,
+        "# title\n  記憶: 説明\n  記憶\n",
+    )
+    server.window_show_message = Mock()
+    [action] = actions(server, identifier, 2)
+    assert action.disabled is None
+    assert action.edit.changes[identifier.uri][0].new_text == "{記憶}"
+    server.window_show_message.assert_not_called()

@@ -20,16 +20,18 @@ def local_documents(
     """open中の内容を優先してworkspace内のTanbunファイルを返す."""
     documents: dict[str, SourceDocument] = {}
     current_path = _local_path(current_uri)
-    open_paths = set()
+    open_paths: dict[Path, str] = {}
     for uri, document in server.workspace.text_documents.items():
         path = _local_path(uri)
         if path is not None and path.suffix.lower() not in TANBUN_SUFFIXES:
             continue
         if uri == current_uri or (path is not None and path == current_path):
             continue
-        documents[uri] = SourceDocument(uri=uri, text=document.source)
         if path is not None:
-            open_paths.add(path)
+            # URIのescapeやsymlinkが違っても、同じ実ファイルは一度だけ読む。
+            documents.pop(open_paths.get(path, uri), None)
+            open_paths[path] = uri
+        documents[uri] = SourceDocument(uri=uri, text=document.source)
 
     root_path = server.workspace.root_path
     if root_path is None:

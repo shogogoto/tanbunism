@@ -50,3 +50,21 @@ def test_does_not_duplicate_current_document_with_equivalent_uri(tmp_path) -> No
     documents = local_documents(server, current_uri=unescaped_uri)
 
     assert documents == ()
+
+
+def test_does_not_duplicate_external_file_opened_with_equivalent_uris(tmp_path):
+    """同じ外部ファイルのescaped/unescaped URIを二つの定義と数えない."""
+    path = tmp_path / "日本語.tb"
+    path.write_text("# saved\n  用語: 古い説明\n")
+    uri = path.resolve().as_uri()
+    server = MagicMock()
+    server.workspace.root_path = str(tmp_path)
+    server.workspace.text_documents = {
+        uri: SimpleNamespace(source="# opened\n  用語: 説明\n"),
+        f"file://{path.resolve()}": SimpleNamespace(
+            source="# edited\n  用語: 未保存\n",
+        ),
+    }
+    documents = local_documents(server, current_uri="file:///current.tb")
+    assert len(documents) == 1
+    assert documents[0].text == "# edited\n  用語: 未保存\n"
