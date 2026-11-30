@@ -33,6 +33,27 @@ def test_analysis_exposes_common_diagnostics(client: TestClient) -> None:
     assert result["statistics"]["line_count"] == 1
 
 
+def test_embedding_completion_is_shared_and_does_not_partially_edit_on_conflict(client):
+    """HTTPでも同じ一括補完と、重複定義による全体中止を返す."""
+    text = "# title\n  長期記憶: 説明\n  記憶: 説明\n  😀長期記憶と記憶\n"
+    body = {"text": text, "position": {"line": 3, "character": 0}}
+    response = client.post("/language/embedding-completion", json=body)
+    assert response.status_code == status.HTTP_200_OK
+    result = response.json()
+    assert result["warning"] is None
+    assert [edit["new_text"] for edit in result["edits"]] == ["{長期記憶}", "{記憶}"]
+    assert result["edits"][0]["source_range"] == {
+        "line": 3,
+        "start_character": 3,
+        "end_character": 7,
+    }
+    body["text"] += "  記憶: 再定義\n"
+    conflict = client.post("/language/embedding-completion", json=body)
+    assert conflict.status_code == status.HTTP_200_OK
+    assert conflict.json()["edits"] == []
+    assert "記憶" in conflict.json()["warning"]
+
+
 def test_analysis_exposes_all_unresolved_references(client: TestClient) -> None:
     """Web簡易エディタにも未定義参照を全件返す."""
     text = "# title\n  {不足A}\n  `不足B`\n"

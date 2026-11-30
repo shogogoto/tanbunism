@@ -16,6 +16,8 @@ from tanbun.feature.language_service import (
     ReferenceKind,
     RenameError,
     SourceDocument,
+    build_term_dictionary,
+    complete_embeddings,
     complete_metadata,
     complete_terms,
     find_definition,
@@ -110,6 +112,7 @@ def create_server() -> LanguageServer:
         _publish_diagnostics(ls, params.text_document.uri, [])
 
     _register_completion(server)
+    _register_embedding_completion(server)
     _register_definition(server)
     _register_references(server)
     _register_rename(server)
@@ -165,6 +168,88 @@ def _register_completion(server: LanguageServer) -> None:
                 for symbol in result.symbols
             ],
         )
+
+
+def _register_embedding_completion(server: LanguageServer) -> None:
+    """現在行の一括埋め込みを標準Code Actionで返す。保存はしない."""
+    kind = types.CodeActionKind.RefactorRewrite
+
+    @server.feature(
+        types.TEXT_DOCUMENT_CODE_ACTION,
+        types.CodeActionOptions(code_action_kinds=[kind]),
+    )
+    def embedding_completion(
+        ls: LanguageServer,
+        params: types.CodeActionParams,
+    ) -> list[types.CodeAction]:
+        if params.context.only and not any(
+            requested in {"", kind} or kind.startswith(requested + ".")
+            for requested in params.context.only
+        ):
+            return []
+        document = ls.workspace.get_text_document(params.text_document.uri)
+        current = SourceDocument(uri=params.text_document.uri, text=document.source)
+        dictionary = build_term_dictionary((
+            *local_documents(ls, current_uri=current.uri),
+            current,
+        ))
+        result = complete_embeddings(current.text, params.range.start.line, dictionary)
+        if result.warning:
+            if params.context.trigger_kind != types.CodeActionTriggerKind.Automatic:
+                ls.window_show_message(
+                    types.ShowMessageParams(
+                        type=types.MessageType.Warning,
+                        message=result.warning,
+                    ),
+                )
+            return [
+                types.CodeAction(
+                    title="用語の埋め込み補完",
+                    kind=kind,
+                    disabled=types.CodeActionDisabled(reason=result.warning),
+                ),
+            ]
+        if not result.edits:
+            return []
+        edits = [
+            types.TextEdit(
+                range=_to_client_range(
+                    current.text,
+                    edit.source_range,
+                    document.position_codec,
+                ),
+                new_text=edit.new_text,
+            )
+            for edit in result.edits
+        ]
+        capabilities = ls.protocol.client_capabilities.workspace
+        versioned = (
+            capabilities
+            and capabilities.workspace_edit
+            and capabilities.workspace_edit.document_changes
+        )
+        workspace_edit = (
+            types.WorkspaceEdit(
+                document_changes=[
+                    types.TextDocumentEdit(
+                        text_document=types.OptionalVersionedTextDocumentIdentifier(
+                            uri=current.uri,
+                            version=document.version,
+                        ),
+                        edits=edits,
+                    ),
+                ],
+            )
+            if versioned
+            else types.WorkspaceEdit(changes={current.uri: edits})
+        )
+        return [
+            types.CodeAction(
+                title="用語の埋め込み補完",
+                kind=kind,
+                edit=workspace_edit,
+            ),
+        ]
 
 
 def _register_definition(server: LanguageServer) -> None:

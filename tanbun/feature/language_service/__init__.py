@@ -8,6 +8,13 @@ from .definition import (
     find_definition,
     find_definitions,
 )
+from .embedding import (
+    EmbeddingCompletion,
+    EmbeddingEdit,
+    TermDictionary,
+    build_term_dictionary,
+    complete_embeddings,
+)
 from .references import (
     ReferenceGroup,
     ReferenceKind,
@@ -22,6 +29,8 @@ __all__ = [
     "CompletionResult",
     "DefinitionLocation",
     "DocumentAnalysis",
+    "EmbeddingCompletion",
+    "EmbeddingEdit",
     "ParseStatistics",
     "ReferenceGroup",
     "ReferenceKind",
@@ -30,8 +39,11 @@ __all__ = [
     "RenameError",
     "RenameTarget",
     "SourceDocument",
+    "TermDictionary",
     "TermSymbol",
     "analyze",
+    "build_term_dictionary",
+    "complete_embeddings",
     "complete_metadata",
     "complete_terms",
     "diagnose",

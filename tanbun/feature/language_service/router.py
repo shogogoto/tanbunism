@@ -10,6 +10,7 @@ from tanbun.feature.parsing.issue import ParseIssue, SourceRange
 from .analysis import ParseStatistics, analyze
 from .completion import CompletionResult, complete_metadata, complete_terms
 from .definition import SourceDocument, find_definition
+from .embedding import build_term_dictionary, complete_embeddings
 from .position import DocumentPosition, offset_to_position, position_to_offset
 from .references import find_references, group_references
 
@@ -91,6 +92,20 @@ class ReferenceResult(BaseModel, frozen=True):
     source_range: SourceRangeResult
 
 
+class EmbeddingEditResult(BaseModel, frozen=True):
+    """平文の置換範囲と埋め込み後の文字列."""
+
+    source_range: SourceRangeResult
+    new_text: str
+
+
+class EmbeddingCompletionResult(BaseModel, frozen=True):
+    """一括埋め込みの編集案、または編集しない理由."""
+
+    edits: list[EmbeddingEditResult]
+    warning: str | None
+
+
 class ReferenceGroupResult(BaseModel, frozen=True):
     """種類ごとにまとめた参照位置."""
 
@@ -124,6 +139,23 @@ def define_document(body: PositionedDocumentBody) -> SourceRangeResult | None:
     """カーソル下の用語参照の定義位置を返す."""
     result = find_definition(body.text, _request_offset(body))
     return None if result is None else _source_range_result(result)
+
+
+@router.post("/embedding-completion")
+def embed_document(body: PositionedDocumentBody) -> EmbeddingCompletionResult:
+    """同一文書の辞書を使い、現在行の埋め込み補完を非保存で返す."""
+    dictionary = build_term_dictionary((SourceDocument("document", body.text),))
+    result = complete_embeddings(body.text, body.position.line, dictionary)
+    return EmbeddingCompletionResult(
+        edits=[
+            EmbeddingEditResult(
+                source_range=_source_range_result(edit.source_range),
+                new_text=edit.new_text,
+            )
+            for edit in result.edits
+        ],
+        warning=result.warning,
+    )
 
 
 @router.post("/references")

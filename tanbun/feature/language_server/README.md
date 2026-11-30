@@ -28,7 +28,8 @@ vim.api.nvim_create_autocmd("FileType", {
 })
 ```
 
-現時点ではdiagnostics、文書内用語のcompletion、definition、references、renameを提供する。
+現時点ではdiagnostics、文書内用語のcompletion、definition、references、rename、
+現在行の「用語の埋め込み補完」Code Actionを提供する。
 `{...}`の用語埋め込みとbacktickのquotermで、用語名・同義名・aliasを補完できる。
 行頭（インデント可）の`@`では、`author`（著者）、`published`（第一出版日）、
 `url`（出典URL）を補完できる。選択すると`@author `のように値の前の空白まで挿入する。
@@ -52,8 +53,30 @@ workspace内の`.tb`/`.kn`にある同じ表記の定義と参照をまとめて
 起動時と文書のopen・save時に、解析状態、所要時間、行数、用語数、ノード数、関係数をクライアントへ通知する。
 Quick Fix、アップロードは後続機能とする。
 
+## 用語の埋め込み補完
+
+現在行で `vim.lsp.buf.code_action()` を実行し、「用語の埋め込み補完」を選択する。
+同一文書とworkspaceの用語名・同義名・aliasを辞書にし、平文を左から照合する。
+同じ開始位置では最長の用語を優先し、一行分の編集案をまとめて返す。
+例えば `長期記憶から作動記憶へ` を `{長期記憶}から{作動記憶}へ` にする。
+選択範囲が複数行でも対象は開始行のみ。サーバーからは保存せず、通常のUndoが使える。
+
+定義名・行頭メタデータ・見出し・コメント・既存の埋め込み・引用用語は変更しない。
+未完の `{…` やbacktick内も保護する。採用する候補に複数の定義があれば、
+その行の編集を全て中止して警告する。無関係な重複や、最長一致で採用されない
+短い候補の重複は妨げない。開いている文書はディスクより未保存の内容を優先する。
+辞書は要求時に既存のworkspace検索から構築し、永続キャッシュはまだ持たない。
+
 ## 共通言語サービス
 
 診断、補完、定義検索の本体は`language_service`に置き、LSPはそのadapterとして扱う。
 Web editorも`/language/analysis`、`/language/completion`、`/language/definition`、
-`/language/references`から同じ処理を利用でき、これらのendpointはNeo4jに依存しない。
+`/language/references`、`/language/embedding-completion`から同じ処理を利用でき、
+これらのendpointはNeo4jに依存しない。HTTPの埋め込み補完は他の文書APIと同じく
+渡した文書内の辞書を使い、`edits`と`warning`を非保存で返す。
+
+埋め込み補完の本体は `language_service/embedding.py`。
+`build_term_dictionary(documents)` で定義位置を保持した辞書を先に作り、
+`complete_embeddings(text, line, dictionary)` で現在行を処理する。
+LSP/Web固有の文字位置変換や表示処理はadapterが担当する。
+`language_service`と`language_server`のテストはDBなしで実行できる。
