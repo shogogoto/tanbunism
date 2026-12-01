@@ -86,6 +86,23 @@ def test_analysis_exposes_all_unresolved_references(client: TestClient) -> None:
     assert [item["source_range"]["line"] for item in diagnostics] == [1, 2]
 
 
+def test_embedding_name_is_shared_with_http_completion_and_preview(client):
+    """定義名内の補完をWebとLSPで共用する。全体一覧にも同じ案を出す."""
+    text = "# title\n  記憶: 説明\n  長期記憶: 説明\n"
+    response = client.post(
+        "/language/embedding-completion",
+        json={"text": text, "position": {"line": 2, "character": 0}},
+    )
+    assert response.status_code == status.HTTP_200_OK
+    [edit] = response.json()["edits"]
+    assert edit["new_text"] == "{記憶}"
+    preview = client.post("/language/embedding-preview", json={"text": text})
+    assert preview.status_code == status.HTTP_200_OK
+    [row] = preview.json()
+    assert row["after"] == "  長期{記憶}: 説明"
+    assert row["edits"] == [edit]
+
+
 def test_definition_exposes_same_document_location(client: TestClient) -> None:
     """Webにも文書内の定義位置を返す."""
     text = "# title\n  身体化: 説明\n  {身体化}\n"

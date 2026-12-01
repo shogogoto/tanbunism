@@ -115,14 +115,14 @@ def _complete_line(
         return EmbeddingCompletion()
     edits = []
     ambiguous = set()
-    for begin, end in _plain_ranges(raw, start):
+    for begin, end, excluded in _embedding_ranges(raw, start):
         cursor = begin
         while cursor < end:
             match = next(
                 (
                     name
                     for name in by_first.get(raw[cursor], ())
-                    if raw.startswith(name, cursor, end)
+                    if name not in excluded and raw.startswith(name, cursor, end)
                 ),
                 None,
             )
@@ -143,8 +143,30 @@ def _complete_line(
     return EmbeddingCompletion(edits=tuple(edits))
 
 
+def _embedding_ranges(raw: str, sentence_start: int):
+    """定義名と説明の平文。宣言自身の名前・同義名・aliasは名の中へ埋めない.
+
+    Yields:
+        開始・終了位置と、その範囲で参照してはいけない自己定義名。
+
+    """
+    symbols = extract_term_occurrences(raw)
+    own_names = frozenset(symbol.label for symbol in symbols)
+    for symbol in symbols:
+        if symbol.detail != "用語":
+            continue
+        span = symbol.source_range
+        for begin, end in _plain_ranges(
+            raw[: span.end_character],
+            span.start_character,
+        ):
+            yield begin, end, own_names
+    for begin, end in _plain_ranges(raw, sentence_start):
+        yield begin, end, frozenset()
+
+
 def _sentence_start(raw: str) -> int | None:
-    """行頭の記法と定義名を保護し、説明文の開始位置を返す."""
+    """行頭の記法を保護し、説明文の開始位置を返す."""
     start = len(raw) - len(raw.lstrip())
     content = raw[start:]
     relation = RELATION_PREFIX.match(content)

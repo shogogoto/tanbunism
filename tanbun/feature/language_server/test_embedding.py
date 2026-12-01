@@ -97,6 +97,18 @@ def test_no_matching_terms_no_action_and_kind_filter_is_respected(tmp_path):
     )
 
 
+def test_code_action_embeds_inside_term_name_with_utf16_positions(tmp_path):
+    """LSPでも未保存の定義名内へ埋め込める。宣言全体への自己参照は作らない."""
+    server, identifier = server_with_document(
+        tmp_path,
+        "# title\n  記憶: 説明\n  😀長期記憶: 記憶\n",
+    )
+    [action] = actions(server, identifier, 2)
+    edits = action.edit.changes[identifier.uri]
+    assert [edit.new_text for edit in edits] == ["{記憶}", "{記憶}"]
+    assert edits[0].range == types.Range(types.Position(2, 6), types.Position(2, 8))
+
+
 def test_versioned_edits_protect_unsaved_target_version(tmp_path):
     """対応クライアントには、編集対象の文書versionを付けて返す."""
     server, identifier = server_with_document(

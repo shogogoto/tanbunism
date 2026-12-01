@@ -80,6 +80,55 @@ def test_names_synonyms_aliases_and_compound_lookup_keys():
     )
 
 
+@pytest.mark.parametrize(
+    ("line", "expected"),
+    [
+        ("長期記憶: 記憶", "長期{記憶}: {記憶}"),
+        ("  長期記憶, 作動記憶：説明", "  長期{記憶}, 作動{記憶}：説明"),
+        ("記憶L | 長期記憶: 説明", "記憶L | 長期{記憶}: 説明"),
+        ("  <-> 長期記憶: 説明", "  <-> 長期{記憶}: 説明"),
+        ("長期{記憶}と記憶: 説明", "長期{記憶}と{記憶}: 説明"),
+    ],
+)
+def test_embed_inside_definition_names_without_changing_aliases(line, expected):
+    """定義名の内部でも補完し、既存マークやaliasを変えない."""
+    definitions = f"記憶: 説明\n{line}"
+    assert embed(line, definitions)[0] == expected
+    assert embed(expected, f"記憶: 説明\n{expected}")[0] == expected
+
+
+def test_definition_name_longest_match_excludes_its_own_names_and_alias():
+    """宣言自身の最長名を飛ばして別定義の部分語を探す。相互の自己参照も避ける."""
+    line = "L | 作動記憶装置, L装置: 説明"
+    definitions = f"記憶: 説明\n作動記憶: 説明\n{line}"
+    assert embed(line, definitions)[0] == "L | {作動記憶}装置, L装置: 説明"
+    assert embed("記憶と記憶, 記憶: 説明", "記憶と記憶, 記憶: 説明")[0] == (
+        "記憶と記憶, 記憶: 説明"
+    )
+
+
+def test_ambiguous_term_inside_name_blocks_body_edits_too():
+    """定義名内の重複候補でも行全体を中止し、説明だけを部分編集しない."""
+    line = "長期記憶: 心"
+    text, result = embed(line, f"記憶: 一\n記憶: 二\n心: 説明\n{line}")
+    assert text == line
+    assert result.edits == ()
+    assert result.ambiguous_terms == ("記憶",)
+
+
+def test_preview_includes_definition_names_and_keeps_dictionary_keys():
+    """一覧にも名の補完を出す。適用後も同じlookup keyで参照できる."""
+    text = "# title\n  記憶: 説明\n  長期記憶: 説明\n  長期記憶\n"
+    rows = preview_document_embeddings(text)
+    assert [row.line for row in rows] == [2, 3]
+    assert rows[0].after == "  長期{記憶}: 説明"
+    assert rows[1].after == "  {長期記憶}"
+    updated = text.replace(rows[0].before, rows[0].after)
+    before = build_term_dictionary((SourceDocument("document", text),))
+    after = build_term_dictionary((SourceDocument("document", updated),))
+    assert before.keys() == after.keys()
+
+
 def test_only_selected_ambiguous_terms_abort_the_entire_edit():
     """無関係な重複や最長一致で採用しない短い候補の重複は妨げない."""
     definitions = "記憶: 一\n記憶: 二\n長期記憶: 三\n作動記憶: 四"
