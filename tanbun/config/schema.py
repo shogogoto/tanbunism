@@ -13,6 +13,7 @@ from tanbun.config.database import database_budget
 from tanbun.config.env import Settings
 from tanbun.feature.achievement.label import LArchievement
 from tanbun.feature.bookmark.label import LBookmark, LBookmarkFolder
+from tanbun.feature.clipping.label import LClipping
 from tanbun.feature.entry.label import (
     LEntry,
     LFolder,
@@ -29,6 +30,7 @@ from tanbun.feature.tanbun.label import LInterval, LQuoterm, LSentence, LTerm
 from tanbun.feature.user.label import LAccount, LUser
 
 ASYNC_LABELS = (
+    LClipping,
     LBookmark,
     LBookmarkFolder,
     LImageCleanup,

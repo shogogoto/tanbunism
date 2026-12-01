@@ -1,0 +1,97 @@
+"""所有確認、保存の冪等性と古い編集の拒否。書き込みの自動再送はしない."""
+
+from uuid import UUID
+
+from fastapi import HTTPException
+
+from tanbun.config.transactions import atomic
+from tanbun.feature.parsing.check.domain import inspect_document
+from tanbun.feature.reconstruction.selection import verify_selection
+
+from . import repo
+from .domain import Clipping, ClippingUpdate, NewClipping
+
+
+def diagnostics(text: str) -> dict:
+    """編集された本文も既存のパーサーで検査する."""
+    errors = inspect_document(text).errors
+    return {"valid": not errors, "warnings": [issue.message for issue in errors]}
+
+
+async def read(owner: str, uid: UUID) -> Clipping:
+    """IDを知っていても他人の切り抜きは取得できない."""
+    result = await repo.read_clipping(owner, uid.hex)
+    if result is None:
+        raise HTTPException(404, "切り抜きが見つかりません。")
+    return result
+
+
+async def create(owner: str, draft: NewClipping) -> Clipping:
+    """保存時点の本文を保持する。同じ保存IDの再送は上書きしない."""
+    async with atomic():
+        await repo.lock_owner(owner)
+        existing = await repo.read_clipping(owner, draft.uid.hex)
+        if existing:
+            if any(
+                getattr(existing, key) != value
+                for key, value in draft.model_dump().items()
+            ):
+                raise HTTPException(
+                    409,
+                    "同じ保存IDの内容が異なります。切り抜き一覧を確認してください。",
+                )
+            return existing
+        if await repo.uid_exists(draft.uid.hex):
+            raise HTTPException(
+                409,
+                "保存IDが使われています。もう一度作成してください。",
+            )
+        if len(await repo.list_clippings(owner)) >= 200:  # noqa: PLR2004
+            raise HTTPException(422, "切り抜きの上限は200件です。")
+        info = await verify_selection(draft.resource_id, draft.selected_ids)
+        saved = Clipping(
+            **draft.model_dump(),
+            resource_name=info.resource.name,
+            revision=1,
+            created=0,
+            updated=0,
+            **diagnostics(draft.text),
+        )
+        await repo.create(owner, saved)
+        return await read(owner, draft.uid)
+
+
+async def update(owner: str, uid: UUID, draft: ClippingUpdate) -> Clipping:
+    """保存元が削除されていても、保存済み本文は編集できる."""
+    async with atomic():
+        await repo.lock_owner(owner)
+        saved = await read(owner, uid)
+        check_revision(saved, draft.revision)
+        updated = saved.model_copy(
+            update={
+                "title": draft.title,
+                "text": draft.text,
+                "revision": saved.revision + 1,
+                **diagnostics(draft.text),
+            },
+        )
+        await repo.update(owner, updated)
+        return await read(owner, uid)
+
+
+def check_revision(saved: Clipping, revision: int) -> None:
+    """古い画面からの更新・削除を拒否する."""
+    if saved.revision != revision:
+        raise HTTPException(
+            409,
+            "別の画面で更新されています。編集内容をコピーしてから開き直してください。",
+        )
+
+
+async def delete(owner: str, uid: UUID, revision: int) -> None:
+    """本人が確認したrevisionだけを削除する."""
+    async with atomic():
+        await repo.lock_owner(owner)
+        saved = await read(owner, uid)
+        check_revision(saved, revision)
+        await repo.delete(owner, uid.hex)

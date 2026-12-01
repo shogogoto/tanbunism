@@ -15,6 +15,8 @@ from tanbun.feature.parsing.primitive.quoterm.domain import Quoterm
 from tanbun.feature.parsing.primitive.term import Term
 from tanbun.feature.parsing.sysnet.sysnode import KNode
 
+from .inline import conclusion_parts, memo_title
+
 MAX_SELECTED = 100
 MAX_RELATIONS = 1000
 MAX_DEPTH = 40
@@ -83,7 +85,7 @@ class _Line:
     edge: tuple | None = None
 
 
-def reconstruct(  # noqa: PLR0914 - source snapshot and export state
+def reconstruct(
     g: nx.MultiDiGraph,
     nodes: dict[UUID, KNode],
     terms: dict[UUID, Term],
@@ -109,20 +111,9 @@ def reconstruct(  # noqa: PLR0914 - source snapshot and export state
     lines = _plan(ordered, parents, relations)
     references = Counter(line.node for line in lines if line.reference)
     names = _reference_names(ordered, terms, references)
-    output = [f"# {title.strip()}"]
+    output = [f"# {memo_title(title)}"]
     for line in lines:
-        content = (
-            f"`{names[line.node]}`"
-            if line.reference
-            else _declaration(
-                nodes[line.node],
-                terms.get(line.node),
-                names.get(line.node),
-            )
-        )
-        indentation = "  " * line.depth
-        content = content.replace("\n", f"\\\n{indentation}  ")
-        output.append(f"{indentation}{line.prefix}{content}")
+        output.extend(_render_line(line, nodes, terms, names))
     text = "\n".join(output) + "\n"
     if len(text) > MAX_TEXT_CHARS:
         msg = "再構成したメモが長すぎます。選択範囲を小さくしてください。"
@@ -134,6 +125,27 @@ def reconstruct(  # noqa: PLR0914 - source snapshot and export state
         warnings=list(dict.fromkeys(warnings)),
         valid=not inspection.errors,
     )
+
+
+def _render_line(line, nodes, terms, names):
+    if line.reference:
+        return [f"{'  ' * line.depth}{line.prefix}`{names[line.node]}`"]
+    parts = conclusion_parts(str(nodes[line.node]))
+    result = []
+    for index, part in enumerate(parts):
+        depth = line.depth + index
+        if depth > MAX_DEPTH:
+            msg = "帰結の連鎖が深すぎます。選択範囲を小さくしてください。"
+            raise ValueError(msg)
+        content = (
+            _declaration(part, terms.get(line.node), names.get(line.node))
+            if index == 0
+            else part
+        )
+        indentation = "  " * depth
+        content = content.replace("\n", f"\\\n{indentation}  ")
+        result.append(f"{indentation}{line.prefix if index == 0 else '-> '}{content}")
+    return result
 
 
 def _declaration(value, term, reference_name):

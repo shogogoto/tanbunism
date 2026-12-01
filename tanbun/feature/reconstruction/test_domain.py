@@ -10,6 +10,7 @@ from tanbun.feature.parsing.primitive.quoterm.domain import Quoterm
 from tanbun.feature.parsing.tree2net import parse2net_uncached
 
 from .domain import outline, reconstruct, selectable
+from .inline import conclusion_parts
 
 
 def snapshot(text):
@@ -59,6 +60,37 @@ def test_below_and_sibling_preserve_nested_order():
     assert result.text == source.replace("# 元", "# デモ")
     assert result.valid
     assert not result.warnings
+
+
+def test_inline_conclusion_chain_and_repeated_heading_marker():
+    """行内の帰結を入れ子に展開し、タイトルの#を重ねない."""
+    source = "# 零の発見\n  筆算: インド->アラビア->ヨーロッパと伝えられた\n"
+    graph, nodes, terms, root = snapshot(source)
+    selected = [uid for uid, n in nodes.items() if selectable(n)]
+    result = reconstruct(graph, nodes, terms, root, selected, title="# # 零の発見")
+    assert result.text == (
+        "# 零の発見\n  筆算: インド\n    -> アラビア\n      -> ヨーロッパと伝えられた\n"
+    )
+    assert result.valid
+    assert len(semantic_edges(parse2net_uncached(result.text))) == 2  # noqa: PLR2004
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "{A->B}を使う",
+        "`A->B`を引用",
+        "$A->B$という式",
+        r"A\->B",
+        "https://example.test/A->B",
+        "A<->B",
+        "A->",
+        "->B",
+    ],
+)
+def test_inline_marked_math_and_literal_arrows_are_protected(text):
+    """式・埋め込みなどを勝手に関係へ変換しない."""
+    assert conclusion_parts(text) == [text]
 
 
 def test_skipped_sibling_keeps_order_and_missing_parent_becomes_root():
