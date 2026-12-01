@@ -137,17 +137,24 @@ def reconstruct(
 
 def _render_memo(lines, nodes, terms, names, *, title, include_title):
     output = [f"# {memo_title(title)}"] if include_title else []
+    section_depth = 0
     for line in lines:
-        rendered = (
-            line
-            if include_title
-            else _Line(
-                line.node,
-                line.depth - 1,
-                line.prefix,
-                line.reference,
-                line.edge,
-            )
+        value = str(nodes[line.node]).lstrip()
+        if not line.reference and value.startswith("#"):
+            output.append(value)
+            section_depth = line.depth
+            continue
+        depth = (
+            max(1, line.depth - section_depth)
+            if section_depth
+            else line.depth - int(not include_title)
+        )
+        rendered = _Line(
+            line.node,
+            depth,
+            line.prefix,
+            line.reference,
+            line.edge,
         )
         output.extend(_render_line(rendered, nodes, terms, names))
     return "\n".join(output) + "\n"

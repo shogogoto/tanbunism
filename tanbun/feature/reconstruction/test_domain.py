@@ -200,7 +200,32 @@ def test_title_and_selected_section_headings_are_independent(
     assert result.text.startswith("# デモ\n") == include_title
     assert ("## OS" in result.text) == include_headings
     assert ("### 方式" in result.text) == include_headings
+    assert all(
+        line == line.lstrip()
+        for line in result.text.splitlines()
+        if line.lstrip().startswith("#")
+    )
     assert "別の節" not in result.text
     assert "無関係" not in result.text
     if not include_title and not include_headings:
         assert result.text == "時分割方式: 短時間で切り替える\n"
+
+
+def test_flush_headings_keep_paragraph_and_relation_indents_and_section_order():
+    """見出しの深さは#の個数で示し、本文の階層・帰結は保持する."""
+    source = "# 元\n## OS\n### 方式\n  A: 文\n    -> 帰結\n## 次\n  次の文\n"
+    graph, nodes, terms, root = snapshot(source)
+    result = reconstruct(
+        graph,
+        nodes,
+        terms,
+        root,
+        [uid for uid, n in nodes.items() if selectable(n)],
+        title="デモ",
+        include_headings=True,
+    )
+    assert result.text == source.replace("# 元", "# デモ")
+    assert result.valid, result.warnings
+    assert semantic_edges(parse2net_uncached(source)) == semantic_edges(
+        parse2net_uncached(result.text),
+    )
