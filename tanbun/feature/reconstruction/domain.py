@@ -10,12 +10,12 @@ from pydantic import BaseModel
 
 from tanbun.feature.domain.graph.edge_type import EdgeType
 from tanbun.feature.domain.types import Duplicable
-from tanbun.feature.parsing.check.domain import inspect_document
 from tanbun.feature.parsing.primitive.quoterm.domain import Quoterm
 from tanbun.feature.parsing.primitive.term import Term
 from tanbun.feature.parsing.sysnet.sysnode import KNode
 
 from .inline import conclusion_parts, memo_title
+from .inspection import inspect_memo
 
 MAX_SELECTED = 100
 MAX_RELATIONS = 1000
@@ -93,6 +93,8 @@ def reconstruct(
     selected: list[UUID],
     *,
     title: str,
+    include_title: bool = True,
+    include_headings: bool = False,
 ) -> ReconstructedMemo:
     """選択外の文を追加せず、表示と参照を分けて有限の単文メモに戻す."""
     chosen = set(selected)
@@ -103,6 +105,8 @@ def reconstruct(
         msg = "このリソース内の単文だけを選択してください。"
         raise ValueError(msg)
     order, parents = outline(g, root)
+    if include_headings:
+        chosen |= _heading_ancestors(chosen, parents, nodes, root)
     rank = {n: i for i, n in enumerate(order)}
     ordered = sorted(chosen, key=lambda n: rank.get(n, len(rank)))
     canonical = _canonical_nodes(g, nodes)
@@ -111,20 +115,56 @@ def reconstruct(
     lines = _plan(ordered, parents, relations)
     references = Counter(line.node for line in lines if line.reference)
     names = _reference_names(ordered, terms, references)
-    output = [f"# {memo_title(title)}"]
-    for line in lines:
-        output.extend(_render_line(line, nodes, terms, names))
-    text = "\n".join(output) + "\n"
+    text = _render_memo(
+        lines,
+        nodes,
+        terms,
+        names,
+        title=title,
+        include_title=include_title,
+    )
     if len(text) > MAX_TEXT_CHARS:
         msg = "再構成したメモが長すぎます。選択範囲を小さくしてください。"
         raise ValueError(msg)
-    inspection = inspect_document(text)
+    inspection = inspect_memo(text)
     warnings.extend(issue.message for issue in inspection.errors)
     return ReconstructedMemo(
         text=text,
         warnings=list(dict.fromkeys(warnings)),
         valid=not inspection.errors,
     )
+
+
+def _render_memo(lines, nodes, terms, names, *, title, include_title):
+    output = [f"# {memo_title(title)}"] if include_title else []
+    for line in lines:
+        rendered = (
+            line
+            if include_title
+            else _Line(
+                line.node,
+                line.depth - 1,
+                line.prefix,
+                line.reference,
+                line.edge,
+            )
+        )
+        output.extend(_render_line(rendered, nodes, terms, names))
+    return "\n".join(output) + "\n"
+
+
+def _heading_ancestors(chosen, parents, nodes, root):
+    """選択単文を包む小見出しだけを加え、他の節や単文を混ぜない."""
+    headings = set()
+    for node in chosen:
+        seen = {node}
+        parent = parents.get(node)
+        while parent is not None and parent != root and parent not in seen:
+            seen.add(parent)
+            if str(nodes.get(parent, "")).lstrip().startswith("#"):
+                headings.add(parent)
+            parent = parents.get(parent)
+    return headings
 
 
 def _render_line(line, nodes, terms, names):

@@ -11,6 +11,7 @@ from tanbun.feature.parsing.tree2net import parse2net_uncached
 
 from .domain import outline, reconstruct, selectable
 from .inline import conclusion_parts
+from .inspection import inspect_memo
 
 
 def snapshot(text):
@@ -93,6 +94,12 @@ def test_inline_marked_math_and_literal_arrows_are_protected(text):
     assert conclusion_parts(text) == [text]
 
 
+def test_fragment_inspection_still_detects_missing_definitions():
+    """仮ルートでタイトルの省略だけを許し、未定義参照は見逃さない."""
+    assert inspect_memo("用語: 説明\n{用語}を使う\n").is_valid
+    assert not inspect_memo("{未定義}を使う\n").is_valid
+
+
 def test_skipped_sibling_keeps_order_and_missing_parent_becomes_root():
     """選択外を挟んだ兄弟の順序を保ち、欠けた親は追加しない."""
     result = export("# 元\n  親\n    子1\n    子2\n    子3\n", {"子1", "子3"})
@@ -165,3 +172,35 @@ def test_rejects_unknown_selection_and_corrupt_outline_cycles():
     EdgeType.SIBLING.add_edge(graph, center, center)
     with pytest.raises(ValueError, match="循環"):
         outline(graph, root)
+
+
+@pytest.mark.parametrize("include_title", [True, False])
+@pytest.mark.parametrize("include_headings", [True, False])
+def test_title_and_selected_section_headings_are_independent(
+    include_title,
+    include_headings,
+):
+    """選択を含む小見出しだけを復元し、タイトル無しの本文も検査できる."""
+    graph, nodes, terms, root = snapshot(
+        "# 元\n  ## OS\n    ### 方式\n      時分割方式: 短時間で切り替える\n"
+        "      無関係\n  ## 別の節\n    別の文\n",
+    )
+    selected = [uid for uid, n in nodes.items() if str(n) == "短時間で切り替える"]
+    result = reconstruct(
+        graph,
+        nodes,
+        terms,
+        root,
+        selected,
+        title="デモ",
+        include_title=include_title,
+        include_headings=include_headings,
+    )
+    assert result.valid, result.warnings
+    assert result.text.startswith("# デモ\n") == include_title
+    assert ("## OS" in result.text) == include_headings
+    assert ("### 方式" in result.text) == include_headings
+    assert "別の節" not in result.text
+    assert "無関係" not in result.text
+    if not include_title and not include_headings:
+        assert result.text == "時分割方式: 短時間で切り替える\n"

@@ -1,20 +1,22 @@
 """所有確認、保存の冪等性と古い編集の拒否。書き込みの自動再送はしない."""
 
+from hashlib import sha256
 from uuid import UUID
 
 from fastapi import HTTPException
 
 from tanbun.config.transactions import atomic
-from tanbun.feature.parsing.check.domain import inspect_document
+from tanbun.feature.reconstruction.inspection import inspect_memo
 from tanbun.feature.reconstruction.selection import verify_selection
 
 from . import repo
 from .domain import Clipping, ClippingUpdate, NewClipping
+from .title import unique_title
 
 
 def diagnostics(text: str) -> dict:
     """編集された本文も既存のパーサーで検査する."""
-    errors = inspect_document(text).errors
+    errors = inspect_memo(text).errors
     return {"valid": not errors, "warnings": [issue.message for issue in errors]}
 
 
@@ -30,12 +32,10 @@ async def create(owner: str, draft: NewClipping) -> Clipping:
     """保存時点の本文を保持する。同じ保存IDの再送は上書きしない."""
     async with atomic():
         await repo.lock_owner(owner)
+        fingerprint = sha256(draft.model_dump_json().encode()).hexdigest()
         existing = await repo.read_clipping(owner, draft.uid.hex)
         if existing:
-            if any(
-                getattr(existing, key) != value
-                for key, value in draft.model_dump().items()
-            ):
+            if not await repo.matches_creation(owner, draft.uid.hex, fingerprint):
                 raise HTTPException(
                     409,
                     "同じ保存IDの内容が異なります。切り抜き一覧を確認してください。",
@@ -46,18 +46,21 @@ async def create(owner: str, draft: NewClipping) -> Clipping:
                 409,
                 "保存IDが使われています。もう一度作成してください。",
             )
-        if len(await repo.list_clippings(owner)) >= 200:  # noqa: PLR2004
+        current = await repo.list_clippings(owner)
+        if len(current) >= 200:  # noqa: PLR2004
             raise HTTPException(422, "切り抜きの上限は200件です。")
         info = await verify_selection(draft.resource_id, draft.selected_ids)
+        content = draft.model_dump()
+        content["title"] = unique_title(draft.title, {c.title for c in current})
         saved = Clipping(
-            **draft.model_dump(),
+            **content,
             resource_name=info.resource.name,
             revision=1,
             created=0,
             updated=0,
             **diagnostics(draft.text),
         )
-        await repo.create(owner, saved)
+        await repo.create(owner, saved, fingerprint)
         return await read(owner, draft.uid)
 
 

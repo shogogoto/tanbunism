@@ -33,18 +33,29 @@ async def read_clipping(owner: str, uid: str) -> Clipping | None:
     return Clipping(**rows[0][0]) if rows else None
 
 
-async def create(owner: str, clipping: Clipping) -> None:
+async def create(owner: str, clipping: Clipping, fingerprint: str) -> None:
     """検証済みの新しいスナップショットを保存する."""
     properties = clipping.model_dump(mode="json")
     properties["uid"] = clipping.uid.hex
     properties["resource_id"] = clipping.resource_id.hex
     properties["selected_ids"] = [uid.hex for uid in clipping.selected_ids]
+    properties["request_fingerprint"] = fingerprint
     await adb.cypher_query(
         "CREATE (c:Clipping) SET c=$properties, c.owner_id=$owner, "
         "c.created=timestamp(), c.updated=timestamp() "
         "WITH c MATCH (u:User {uid:$owner}) CREATE (c)-[:OWNED]->(u)",
         {"owner": owner, "properties": properties},
     )
+
+
+async def matches_creation(owner: str, uid: str, fingerprint: str) -> bool:
+    """連番付与・本文編集後も、元の作成要求の再送だけを認める."""
+    rows, _ = await adb.cypher_query(
+        "MATCH (c:Clipping {owner_id:$owner,uid:$uid}) "
+        "RETURN c.request_fingerprint=$fingerprint",
+        {"owner": owner, "uid": uid, "fingerprint": fingerprint},
+    )
+    return bool(rows and rows[0][0])
 
 
 async def uid_exists(uid: str) -> bool:

@@ -37,6 +37,17 @@ async def test_public_resource_reconstruction_is_read_only_and_keeps_relations(a
     after_graph, after_nodes, _ = await restore_graph(resource.uid)
     assert nodes == after_nodes
     assert set(graph.edges(keys=True)) == set(after_graph.edges(keys=True))
+    without_title = await ac.post(
+        f"/resource/{resource.uid}/reconstruction",
+        json={
+            "selected_ids": selected,
+            "include_title": False,
+            "include_headings": True,
+        },
+    )
+    assert without_title.status_code == 200
+    assert not without_title.json()["text"].startswith("#")
+    assert without_title.json()["valid"] is True
 
 
 @mark_async_test()

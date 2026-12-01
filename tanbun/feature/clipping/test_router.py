@@ -11,6 +11,8 @@ from tanbun.feature.entry.resource.repo.restore import restore_graph
 from tanbun.feature.entry.resource.usecase import save_text
 from tanbun.feature.user.testing import aauth_header, aregister
 
+from .title import unique_title
+
 
 async def fixture():
     """切り抜き元と保存リクエストを用意する."""
@@ -25,6 +27,57 @@ async def fixture():
         "title": "# デモ",
         "text": "# デモ\n  知識を分解する\n",
     }
+
+
+def test_unique_title_respects_length_and_existing_numbers():
+    """同名の連番を飛ばし、長いタイトルでも120文字以内."""
+    assert unique_title("デモ", {"デモ", "デモ (2)"}) == "デモ (3)"
+    title = "あ" * 120
+    assert len(unique_title(title, {title})) == 120
+
+
+@mark_async_test()
+async def test_parallel_same_title_creations_get_numbers_and_retry_is_idempotent(ac):
+    """別IDの同名保存は連番。同じIDの再送は連番を増やさず、他人とは独立."""
+    headers, draft = await fixture()
+    drafts = [{**draft, "uid": str(uuid4())} for _ in range(3)]
+    responses = await asyncio.gather(
+        *(ac.post("/clippings", headers=headers, json=body) for body in drafts),
+    )
+    assert all(r.status_code == 200 for r in responses)
+    assert {r.json()["title"] for r in responses} == {"デモ", "デモ (2)", "デモ (3)"}
+    for body, response in zip(drafts, responses, strict=True):
+        retry = await ac.post("/clippings", headers=headers, json=body)
+        assert retry.json() == response.json()
+    assert len((await ac.get("/clippings", headers=headers)).json()) == 3
+    first = responses[0].json()
+    edited = await ac.put(
+        f"/clippings/{first['uid']}",
+        headers=headers,
+        json={
+            "title": "編集した名前",
+            "text": "用語: タイトル無しの本文\n",
+            "revision": 1,
+        },
+    )
+    assert edited.status_code == 200
+    assert edited.json()["valid"] is True
+    retry = await ac.post("/clippings", headers=headers, json=drafts[0])
+    assert retry.json() == edited.json()
+    changed = await ac.post(
+        "/clippings",
+        headers=headers,
+        json={**drafts[0], "text": "変更"},
+    )
+    assert changed.status_code == 409
+    other = await aregister("other-title@example.com")
+    other_headers = await aauth_header(other.email)
+    response = await ac.post(
+        "/clippings",
+        headers=other_headers,
+        json={**draft, "uid": str(uuid4())},
+    )
+    assert response.json()["title"] == "デモ"
 
 
 @mark_async_test()
