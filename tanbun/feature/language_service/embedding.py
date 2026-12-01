@@ -37,12 +37,8 @@ class EmbeddingCompletion:
         return f"{names}は複数箇所で定義されているため、埋め込み補完できません。"
 
 
-def build_term_dictionary(
-    documents: tuple[SourceDocument, ...],
-    *,
-    current_uri: str | None = None,
-) -> TermDictionary:
-    """定義位置を保持し、定義ジャンプと同じく現在文書の定義を優先する."""
+def build_term_dictionary(documents: tuple[SourceDocument, ...]) -> TermDictionary:
+    """渡された文書だけから、重複判定用の定義位置を保持した辞書を作る."""
     sources = {document.uri: document for document in documents}
     entries: dict[str, dict[tuple[str, int], DefinitionLocation]] = {}
     for document in sources.values():
@@ -54,11 +50,7 @@ def build_term_dictionary(
                 (document.uri, symbol.source_range.line),
                 DefinitionLocation(document.uri, symbol.source_range),
             )
-    dictionary = {}
-    for name, locations in entries.items():
-        local = tuple(place for place in locations.values() if place.uri == current_uri)
-        dictionary[name] = local or tuple(locations.values())
-    return dictionary
+    return {name: tuple(locations.values()) for name, locations in entries.items()}
 
 
 def complete_embeddings(

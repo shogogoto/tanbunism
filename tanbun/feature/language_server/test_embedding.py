@@ -31,11 +31,12 @@ def actions(server, identifier, line, *, only=None, automatic=False):
     )
 
 
-def test_code_action_current_line_utf16_unsaved_workspace_and_no_writes(tmp_path):
+def test_code_action_current_line_utf16_unsaved_current_file_and_no_writes(tmp_path):
     """ディスクより未保存定義を優先し、対象行だけの編集を返す."""
     path = tmp_path / "terms.kn"
     path.write_text("# source\n  古い定義: 説明\n")
-    text = "# title\n  😀長期記憶から記憶\n  記憶\n"
+    (tmp_path / "日本語.tb").write_text("# saved\n  古い定義: 説明\n")
+    text = "# title\n  😀長期記憶から記憶\n  記憶\n  長期記憶: 説明\n  記憶: 説明\n"
     server, identifier = server_with_document(tmp_path, text)
     server.workspace.put_text_document(
         types.TextDocumentItem(
@@ -56,6 +57,7 @@ def test_code_action_current_line_utf16_unsaved_workspace_and_no_writes(tmp_path
     assert all(edit.range.start.line == 1 for edit in edits)
     assert server.workspace.get_text_document(identifier.uri).source == text
     assert path.read_text() == "# source\n  古い定義: 説明\n"
+    assert (tmp_path / "日本語.tb").read_text() == "# saved\n  古い定義: 説明\n"
 
 
 @pytest.mark.parametrize("automatic", [False, True])
@@ -63,10 +65,11 @@ def test_duplicate_used_term_disables_all_edits_and_warns_only_on_invocation(
     tmp_path,
     automatic,
 ):
-    """ローカル定義がなく外部候補が複数なら、自動問い合わせ以外で警告する."""
-    (tmp_path / "terms.kn").write_text("# source\n  記憶: 別の定義\n")
-    (tmp_path / "other.kn").write_text("# other\n  記憶: さらに別の定義\n")
-    server, identifier = server_with_document(tmp_path, "# title\n  記憶\n")
+    """現在ファイル内の再定義は、自動問い合わせ以外で警告する."""
+    server, identifier = server_with_document(
+        tmp_path,
+        "# title\n  記憶\n  記憶: 一つ目\n  記憶: 二つ目\n",
+    )
     server.window_show_message = Mock()
     [action] = actions(server, identifier, 1, automatic=automatic)
     assert action.edit is None
@@ -112,7 +115,7 @@ def test_versioned_edits_protect_unsaved_target_version(tmp_path):
 
 
 def test_local_definition_is_not_ambiguous_with_same_name_in_another_book(tmp_path):
-    """定義ジャンプ同様、別文書にある同名定義より現在文書を優先する."""
+    """別文書にある同名定義は埋め込み補完に影響しない."""
     (tmp_path / "other.kn").write_text("# other\n  記憶: 別の本の説明\n")
     server, identifier = server_with_document(
         tmp_path,
@@ -122,4 +125,37 @@ def test_local_definition_is_not_ambiguous_with_same_name_in_another_book(tmp_pa
     [action] = actions(server, identifier, 2)
     assert action.disabled is None
     assert action.edit.changes[identifier.uri][0].new_text == "{記憶}"
+    server.window_show_message.assert_not_called()
+
+
+@pytest.mark.parametrize("local_definition", [True, False])
+def test_external_terms_are_neither_embedded_nor_counted_as_duplicates(
+    tmp_path,
+    monkeypatch,
+    local_definition,
+):
+    """画像のケース: 別の本の「物質」が二件あっても参照も警告も作らない."""
+    (tmp_path / "哲学入門.kn").write_text("# title\n  物質: 一切の物的対象\n")
+    (tmp_path / "科学の方法.kn").write_text(
+        "# title\n  物質: 質量として測定できるもの\n",
+    )
+    text = "# title\n  並行説: 心と物質は別々にあって、相互作用しない\n"
+    if local_definition:
+        text += "  心: 説明\n"
+    server, identifier = server_with_document(tmp_path, text)
+    server.window_show_message = Mock()
+    # 埋め込み補完ではworkspaceを走査しない。
+    monkeypatch.setattr(
+        "tanbun.feature.language_server.server.local_documents",
+        Mock(side_effect=AssertionError("must not scan workspace")),
+    )
+    result = actions(server, identifier, 1)
+    if local_definition:
+        [action] = result
+        assert action.disabled is None
+        assert [edit.new_text for edit in action.edit.changes[identifier.uri]] == [
+            "{心}",
+        ]
+    else:
+        assert result == []
     server.window_show_message.assert_not_called()

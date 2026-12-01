@@ -113,22 +113,21 @@ def test_current_line_unicode_ranges_crlf_and_invalid_lines():
     assert complete_embeddings(text, 99, dictionary).edits == ()
 
 
-def test_current_document_definition_shadows_same_name_in_other_files():
-    """別の本の同名用語は、現在の文書にある用語の重複ではない."""
+def test_current_document_dictionary_contains_only_local_definitions():
+    """参照だけで定義のない外部用語は、辞書や編集案へ含めない."""
     current = SourceDocument("current", "記憶: この本の説明\n記憶と外部用語")
-    other = SourceDocument("other", "記憶: 別の本の説明\n外部用語: 説明")
-    dictionary = build_term_dictionary((other, current), current_uri=current.uri)
+    dictionary = build_term_dictionary((current,))
     assert [location.uri for location in dictionary["記憶"]] == [current.uri]
-    assert [location.uri for location in dictionary["外部用語"]] == [other.uri]
+    assert "外部用語" not in dictionary
     result = complete_embeddings(current.text, 1, dictionary)
     assert result.warning is None
-    assert [edit.new_text for edit in result.edits] == ["{記憶}", "{外部用語}"]
+    assert [edit.new_text for edit in result.edits] == ["{記憶}"]
 
 
 def test_current_document_real_duplicates_still_abort():
-    """ローカル優先でも、現在文書の実際の再定義は隠さない."""
+    """現在文書の実際の再定義は隠さない."""
     current = SourceDocument("current", "記憶: 一\n記憶: 二\n記憶")
-    dictionary = build_term_dictionary((current,), current_uri=current.uri)
+    dictionary = build_term_dictionary((current,))
     result = complete_embeddings(current.text, 2, dictionary)
     assert result.ambiguous_terms == ("記憶",)
     assert result.edits == ()

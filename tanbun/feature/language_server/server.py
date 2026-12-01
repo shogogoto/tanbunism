@@ -189,10 +189,7 @@ def _register_embedding_completion(server: LanguageServer) -> None:
             return []
         document = ls.workspace.get_text_document(params.text_document.uri)
         current = SourceDocument(uri=params.text_document.uri, text=document.source)
-        dictionary = build_term_dictionary(
-            (*local_documents(ls, current_uri=current.uri), current),
-            current_uri=current.uri,
-        )
+        dictionary = build_term_dictionary((current,))
         result = complete_embeddings(current.text, params.range.start.line, dictionary)
         if result.warning:
             if params.context.trigger_kind != types.CodeActionTriggerKind.Automatic:
