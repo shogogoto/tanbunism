@@ -31,6 +31,7 @@ from tanbun.feature.quiz.router.router import quiz_router
 from tanbun.feature.recommendation.pagerank.router import router as pagerank_router
 from tanbun.feature.recommendation.pagerank.worker import start_worker, stop_worker
 from tanbun.feature.recommendation.router import router as review_settings_router
+from tanbun.feature.reconstruction.router import router as reconstruction_router
 from tanbun.feature.tanbun.router import tanbun_router
 from tanbun.feature.user import PREFIX_USER
 from tanbun.feature.user.routers import auth_router, user_router
@@ -106,6 +107,7 @@ api.include_router(pagerank_router)
 api.include_router(language_router())
 api.include_router(notification_router())
 api.include_router(bookmark_router)
+api.include_router(reconstruction_router)
 api.include_router(tanbun_router(), prefix="/tanbun", tags=["tanbun"])
 api.include_router(quiz_router())
 

@@ -1,0 +1,135 @@
+"""元のファイルではなく、選択範囲の階層と意味的関係を復元する."""
+
+from uuid import uuid4
+
+import networkx as nx
+import pytest
+
+from tanbun.feature.domain.graph.edge_type import EdgeType
+from tanbun.feature.parsing.primitive.quoterm.domain import Quoterm
+from tanbun.feature.parsing.tree2net import parse2net_uncached
+
+from .domain import outline, reconstruct, selectable
+
+
+def snapshot(text):
+    """DBと同じUUID識別のグラフを、実パーサーで作る."""
+    network = parse2net_uncached(text)
+    identities = {n: uuid4() for n in network.g}
+    graph = nx.relabel_nodes(network.g, identities)
+    nodes = {uid: n for n, uid in identities.items()}
+    terms = {
+        identities[sentence]: term
+        for term, sentence, data in network.g.edges(data=True)
+        if data["type"] == EdgeType.DEF
+    }
+    return graph, nodes, terms, identities[network.root]
+
+
+def export(text, choose=None):
+    """全単文または指定の本文だけを書き出す."""
+    graph, nodes, terms, root = snapshot(text)
+    selected = [
+        uid
+        for uid, n in nodes.items()
+        if selectable(n) and (choose is None or str(n) in choose)
+    ]
+    return reconstruct(graph, nodes, terms, root, selected, title="デモ")
+
+
+def semantic_edges(network):
+    """再登場の引用位置を解決した、意味的な関係を比較する."""
+    canonical = {
+        n: next(iter(EdgeType.QUOTERM.succ(network.g, n)))
+        if isinstance(n, Quoterm)
+        else n
+        for n in network.g
+    }
+    return {
+        (str(canonical[a]), str(canonical[b]), data["type"])
+        for a, b, data in network.g.edges(data=True)
+        if data["type"] in {EdgeType.TO, EdgeType.EXAMPLE, EdgeType.ANTI}
+    }
+
+
+def test_below_and_sibling_preserve_nested_order():
+    """階層と兄弟順を本文とともに復元する."""
+    source = "# 元\n  親\n    子1\n      孫\n    子2\n  次\n"
+    result = export(source)
+    assert result.text == source.replace("# 元", "# デモ")
+    assert result.valid
+    assert not result.warnings
+
+
+def test_skipped_sibling_keeps_order_and_missing_parent_becomes_root():
+    """選択外を挟んだ兄弟の順序を保ち、欠けた親は追加しない."""
+    result = export("# 元\n  親\n    子1\n    子2\n    子3\n", {"子1", "子3"})
+    assert result.text == "# デモ\n  子1\n  子3\n"
+    assert result.valid
+
+
+@pytest.mark.parametrize("prefix", ["<-", "->", "ex.", "xe.", "<->", "~="])
+def test_relations_use_original_notation_and_keep_nested_details(prefix):
+    """関係先の配下も入れ子にし、関係方向を再解析で照合する."""
+    source = f"# 元\n  中心\n    {prefix} 関係先\n      詳細\n"
+    result = export(source)
+    assert result.text == source.replace("# 元", "# デモ")
+    assert result.valid
+    assert semantic_edges(parse2net_uncached(source)) == semantic_edges(
+        parse2net_uncached(result.text),
+    )
+
+
+def test_cycle_uses_reference_without_inventing_or_losing_semantic_edges():
+    """意味的な循環は既存の引用記法で有限に表す."""
+    source = "# 元\n  A: 文A\n    -> B: 文B\n      -> `A`\n"
+    result = export(source)
+    assert result.valid, result.warnings
+    assert "-> `A`" in result.text
+    assert result.text.count("A: 文A") == 1
+    assert semantic_edges(parse2net_uncached(source)) == semantic_edges(
+        parse2net_uncached(result.text),
+    )
+
+
+def test_shared_unnamed_target_gets_alias_and_keeps_its_structural_parent():
+    """再登場する無名単文はaliasで参照し、既存の親から移動させない."""
+    graph, nodes, terms, root = snapshot("# 元\n  親\n    子\n  他\n")
+    ids = {str(n): uid for uid, n in nodes.items()}
+    EdgeType.TO.add_edge(graph, ids["他"], ids["子"])
+    chosen = [uid for uid, n in nodes.items() if selectable(n)]
+    result = reconstruct(graph, nodes, terms, root, chosen, title="デモ")
+    assert result.valid, result.warnings
+    assert result.text.count("| 子") == 1
+    assert "-> `demo_" in result.text
+    assert "  親\n    demo_" in result.text
+
+
+def test_names_aliases_and_nested_marks_survive_and_missing_definition_warns():
+    """定義を保ち、選択外の埋め込み先は警告する."""
+    source = "# 元\n  M | 記憶, memory: 保持する働き\n  長期{記憶}: 長く保持する\n"
+    complete = export(source)
+    assert complete.valid, complete.warnings
+    assert "M | 記憶, memory: 保持する働き" in complete.text
+    assert "長期{記憶}: 長く保持する" in complete.text
+    partial = export(source, {"長く保持する"})
+    assert not partial.valid
+    assert partial.warnings
+    assert "保持する働き" not in partial.text
+
+
+def test_unselected_relation_target_is_not_added():
+    """関係を持つことだけを理由に選択外を出力しない."""
+    result = export("# 元\n  中心\n    -> 帰結\n", {"中心"})
+    assert result.text == "# デモ\n  中心\n"
+
+
+def test_rejects_unknown_selection_and_corrupt_outline_cycles():
+    """未知IDや壊れた階層の循環を拒否する."""
+    graph, nodes, terms, root = snapshot("# 元\n  中心\n")
+    with pytest.raises(ValueError, match="リソース内"):
+        reconstruct(graph, nodes, terms, root, [uuid4()], title="デモ")
+    center = next(uid for uid, n in nodes.items() if str(n) == "中心")
+    EdgeType.SIBLING.add_edge(graph, center, center)
+    with pytest.raises(ValueError, match="循環"):
+        outline(graph, root)
