@@ -17,6 +17,7 @@ from tanbun.api.middleware.transaction import Neo4jTransactionMiddleware
 from tanbun.config.env import Settings
 from tanbun.feature.achievement.router.router import user_achievement_router
 from tanbun.feature.admin import admin_router
+from tanbun.feature.bookmark.router import router as bookmark_router
 from tanbun.feature.dashboard import dashboard_router
 from tanbun.feature.domain.types import UUIDy
 from tanbun.feature.entry.router import entry_router
@@ -104,6 +105,7 @@ api.include_router(review_settings_router)
 api.include_router(pagerank_router)
 api.include_router(language_router())
 api.include_router(notification_router())
+api.include_router(bookmark_router)
 api.include_router(tanbun_router(), prefix="/tanbun", tags=["tanbun"])
 api.include_router(quiz_router())
 
