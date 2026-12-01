@@ -37,6 +37,16 @@ class EmbeddingCompletion:
         return f"{names}は複数箇所で定義されているため、埋め込み補完できません。"
 
 
+@dataclass(frozen=True)
+class EmbeddingPreviewRow:
+    """一行単位の確認候補。重複定義で実行不能な行も理由付きで残す."""
+
+    line: int
+    before: str
+    after: str
+    completion: EmbeddingCompletion
+
+
 def build_term_dictionary(documents: tuple[SourceDocument, ...]) -> TermDictionary:
     """渡された文書だけから、重複判定用の定義位置を保持した辞書を作る."""
     sources = {document.uri: document for document in documents}
@@ -62,14 +72,47 @@ def complete_embeddings(
     lines = text.splitlines()
     if not 0 <= line < len(lines):
         return EmbeddingCompletion()
-    raw = lines[line]
-    start = _sentence_start(raw)
-    if start is None:
-        return EmbeddingCompletion()
+    return _complete_line(lines[line], line, dictionary, _candidate_index(dictionary))
+
+
+def preview_document_embeddings(text: str) -> tuple[EmbeddingPreviewRow, ...]:
+    """現在文書だけの辞書を一度作り、全行の候補を非保存で返す."""
+    dictionary = build_term_dictionary((SourceDocument("document", text),))
+    candidates = _candidate_index(dictionary)
+    rows = []
+    for line, raw in enumerate(text.splitlines()):
+        completion = _complete_line(raw, line, dictionary, candidates)
+        if not completion.edits and not completion.warning:
+            continue
+        after = raw
+        for edit in reversed(completion.edits):
+            span = edit.source_range
+            after = (
+                after[: span.start_character]
+                + edit.new_text
+                + after[span.end_character :]
+            )
+        rows.append(EmbeddingPreviewRow(line, raw, after, completion))
+    return tuple(rows)
+
+
+def _candidate_index(dictionary: TermDictionary) -> dict[str, list[str]]:
     by_first: dict[str, list[str]] = {}
     for name in sorted(dictionary, key=lambda name: (-len(name), name)):
         if name:
             by_first.setdefault(name[0], []).append(name)
+    return by_first
+
+
+def _complete_line(
+    raw: str,
+    line: int,
+    dictionary: TermDictionary,
+    by_first: dict[str, list[str]],
+) -> EmbeddingCompletion:
+    start = _sentence_start(raw)
+    if start is None:
+        return EmbeddingCompletion()
     edits = []
     ambiguous = set()
     for begin, end in _plain_ranges(raw, start):

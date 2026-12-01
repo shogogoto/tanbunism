@@ -33,6 +33,23 @@ def test_analysis_exposes_common_diagnostics(client: TestClient) -> None:
     assert result["statistics"]["line_count"] == 1
 
 
+def test_document_embedding_preview_lists_candidates_and_blocked_lines(client):
+    """Webでも行ごとに選択するための候補と理由を非保存で得られる."""
+    response = client.post(
+        "/language/embedding-preview",
+        json={
+            "text": "# title\n  記憶: 説明\n  心: 一\n  心: 二\n  記憶\n  心\n",
+        },
+    )
+    assert response.status_code == status.HTTP_200_OK
+    normal, blocked = response.json()
+    assert normal["before"] == "  記憶"
+    assert normal["after"] == "  {記憶}"
+    assert normal["warning"] is None
+    assert blocked["edits"] == []
+    assert "心" in blocked["warning"]
+
+
 def test_embedding_completion_is_shared_and_does_not_partially_edit_on_conflict(client):
     """HTTPでも同じ一括補完と、重複定義による全体中止を返す."""
     text = "# title\n  長期記憶: 説明\n  記憶: 説明\n  😀長期記憶と記憶\n"

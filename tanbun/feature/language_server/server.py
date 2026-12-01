@@ -34,6 +34,7 @@ from tanbun.feature.language_service.analysis import (
 from tanbun.feature.language_service.position import offset_to_position
 from tanbun.feature.parsing.issue import ParseIssue, ParseIssueSeverity, SourceRange
 
+from .embedding_review import register_embedding_review, review_action
 from .workspace import local_documents
 
 SERVER_NAME = "tanbun-language-server"
@@ -113,6 +114,7 @@ def create_server() -> LanguageServer:
 
     _register_completion(server)
     _register_embedding_completion(server)
+    register_embedding_review(server, _to_client_range)
     _register_definition(server)
     _register_references(server)
     _register_rename(server)
@@ -189,6 +191,7 @@ def _register_embedding_completion(server: LanguageServer) -> None:
             return []
         document = ls.workspace.get_text_document(params.text_document.uri)
         current = SourceDocument(uri=params.text_document.uri, text=document.source)
+        review = review_action(ls, current.uri)
         dictionary = build_term_dictionary((current,))
         result = complete_embeddings(current.text, params.range.start.line, dictionary)
         if result.warning:
@@ -205,9 +208,10 @@ def _register_embedding_completion(server: LanguageServer) -> None:
                     kind=kind,
                     disabled=types.CodeActionDisabled(reason=result.warning),
                 ),
+                *review,
             ]
         if not result.edits:
-            return []
+            return review
         edits = [
             types.TextEdit(
                 range=_to_client_range(
@@ -246,6 +250,7 @@ def _register_embedding_completion(server: LanguageServer) -> None:
                 kind=kind,
                 edit=workspace_edit,
             ),
+            *review,
         ]
 
 

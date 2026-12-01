@@ -69,6 +69,39 @@ Quick Fix、アップロードは後続機能とする。
 辞書は要求時に現在のバッファから構築し、永続キャッシュはまだ持たない。
 定義ジャンプ・参照検索・renameのworkspace検索範囲は変更しない。
 
+### ファイル全体を一覧で確認する (Neovim)
+
+一度、付属のLuaモジュールを読み込む。利用者のNeovim設定はサーバーから変更しない。
+パスは自分のcheckoutまたはインストール先に合わせる。
+
+```lua
+local review = dofile("/path/to/tanbunism/tanbun/feature/language_server/neovim/embedding.lua")
+review.setup()
+```
+
+更新後のLSPを再起動し、対象ファイルで `:TanbunEmbeddingReview` を実行する。
+全行を調べ、変更後の行をチェック付きのfloating一覧で表示する。
+適用可能な行は最初から全選択し、重複定義で適用できない行は `!` と理由を表示する。
+
+- `Space`: カーソル行の適用ON/OFF
+- `a`: 全選択、`n`: 全解除 (適用不能な行は選択できない)
+- `Enter`: 選択した行だけをまとめて適用
+- `q` / `Esc`: 変更せず閉じる
+
+適用しても保存はしない。通常のUndoでまとめて戻せる。
+元バッファが変更・削除されていたり、読み取り専用なら適用しない。
+一覧を開いた後に編集した場合は、候補を取り直す。
+
+Code Actionメニューにも全行確認を表示したい場合は、LSPの起動設定に
+`capabilities = review.capabilities()` を追加してLSPを再起動する。
+既存のcapabilitiesがある場合は `experimental.tanbunEmbeddingReview = true` を追加する。
+このフラグがないクライアントには、専用UIを必要とするCode Actionを表示しない。
+コマンド `:TanbunEmbeddingReview` だけを使う場合はこの設定は不要。
+
+候補は標準の `workspace/executeCommand` (`tanbun.previewEmbeddings`, 引数 `[uri]`)
+で、未保存文書のversion・行ごとのbefore/after・編集案・警告として取得する。
+Luaは選択と表示だけを担当し、用語の照合ルールは持たない。
+
 ## 共通言語サービス
 
 診断、補完、定義検索の本体は`language_service`に置き、LSPはそのadapterとして扱う。
@@ -76,9 +109,15 @@ Web editorも`/language/analysis`、`/language/completion`、`/language/definiti
 `/language/references`、`/language/embedding-completion`から同じ処理を利用でき、
 これらのendpointはNeo4jに依存しない。HTTPの埋め込み補完は他の文書APIと同じく
 渡した文書内の辞書を使い、`edits`と`warning`を非保存で返す。
+`POST /language/embedding-preview` は `text` から全行の候補一覧を返す。
+Webでも同じ行単位の確認画面を作れる (今回Web側のUIは変更していない)。
 
 埋め込み補完の本体は `language_service/embedding.py`。
 `build_term_dictionary(documents)` で定義位置を保持した辞書を先に作り、
 `complete_embeddings(text, line, dictionary)` で現在行を処理する。
+`preview_document_embeddings(text)` は辞書と最長一致用索引を一度だけ作り、
+同じ照合処理で全行を走査する。補完対象のない行は一覧に含めない。
 LSP/Web固有の文字位置変換や表示処理はadapterが担当する。
 `language_service`と`language_server`のテストはDBなしで実行できる。
+Neovimがある環境ではheadless実機で選択・適用・中止・Undo・古い候補の拒否も
+検証する。Neovimのない環境ではこの実機テスト1件だけをskipする。

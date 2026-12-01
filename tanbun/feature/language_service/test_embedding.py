@@ -3,7 +3,12 @@
 
 import pytest
 
-from . import SourceDocument, build_term_dictionary, complete_embeddings
+from . import (
+    SourceDocument,
+    build_term_dictionary,
+    complete_embeddings,
+    preview_document_embeddings,
+)
 
 
 def embed(line, definitions="長期記憶: 説明\n長期: 説明\n記憶: 説明\n作動記憶: 説明"):
@@ -131,3 +136,44 @@ def test_current_document_real_duplicates_still_abort():
     result = complete_embeddings(current.text, 2, dictionary)
     assert result.ambiguous_terms == ("記憶",)
     assert result.edits == ()
+
+
+def test_document_preview_groups_by_line_and_keeps_blocked_rows():
+    """既存の埋め込みや定義名を除き、候補・変更後の行・警告を返す."""
+    text = (
+        "# title\r\n  記憶: 説明\r\n  心: 一\r\n  心: 二\r\n"
+        "  記憶と記憶\r\n  記憶と心\r\n  {記憶}\r\n"
+    )
+    rows = preview_document_embeddings(text)
+    assert [row.line for row in rows] == [4, 5]
+    assert rows[0].before == "  記憶と記憶"
+    assert rows[0].after == "  {記憶}と{記憶}"
+    assert len(rows[0].completion.edits) == 2  # noqa: PLR2004
+    assert rows[1].after == rows[1].before
+    assert rows[1].completion.edits == ()
+    assert "心" in rows[1].completion.warning
+
+
+def test_document_preview_builds_dictionary_once_and_matches_single_line_results(
+    monkeypatch,
+):
+    """全行走査で辞書や最長一致用索引を行ごとに作り直さない."""
+    from unittest.mock import Mock  # noqa: PLC0415
+
+    from . import embedding  # noqa: PLC0415
+
+    text = "# title\n  記憶: 説明\n" + "  記憶と{記憶}\n" * 20
+    dictionary = build_term_dictionary((SourceDocument("document", text),))
+    build = Mock(wraps=embedding.build_term_dictionary)
+    index = Mock(wraps=embedding._candidate_index)  # noqa: SLF001 - ensure one index per file
+    monkeypatch.setattr(embedding, "build_term_dictionary", build)
+    monkeypatch.setattr(embedding, "_candidate_index", index)
+    rows = preview_document_embeddings(text)
+    build.assert_called_once()
+    index.assert_called_once()
+    assert all(
+        row.completion == complete_embeddings(text, row.line, dictionary)
+        for row in rows
+    )
+    assert len(rows) == 20  # noqa: PLR2004
+    assert preview_document_embeddings("# title\n") == ()

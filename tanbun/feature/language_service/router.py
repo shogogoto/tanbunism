@@ -10,7 +10,11 @@ from tanbun.feature.parsing.issue import ParseIssue, SourceRange
 from .analysis import ParseStatistics, analyze
 from .completion import CompletionResult, complete_metadata, complete_terms
 from .definition import SourceDocument, find_definition
-from .embedding import build_term_dictionary, complete_embeddings
+from .embedding import (
+    build_term_dictionary,
+    complete_embeddings,
+    preview_document_embeddings,
+)
 from .position import DocumentPosition, offset_to_position, position_to_offset
 from .references import find_references, group_references
 
@@ -106,6 +110,14 @@ class EmbeddingCompletionResult(BaseModel, frozen=True):
     warning: str | None
 
 
+class EmbeddingPreviewRowResult(EmbeddingCompletionResult, frozen=True):
+    """全行確認画面の一行。位置は他のHTTP APIと同じUnicode単位."""
+
+    line: int
+    before: str
+    after: str
+
+
 class ReferenceGroupResult(BaseModel, frozen=True):
     """種類ごとにまとめた参照位置."""
 
@@ -174,6 +186,27 @@ def reference_document(body: PositionedDocumentBody) -> list[ReferenceGroupResul
             ],
         )
         for group in group_references(locations)
+    ]
+
+
+@router.post("/embedding-preview")
+def preview_embeddings(body: DocumentBody) -> list[EmbeddingPreviewRowResult]:
+    """全行の候補と適用不能な理由を返す。選択や表示方法はUIが担当する."""
+    return [
+        EmbeddingPreviewRowResult(
+            line=row.line,
+            before=row.before,
+            after=row.after,
+            warning=row.completion.warning,
+            edits=[
+                EmbeddingEditResult(
+                    source_range=_source_range_result(edit.source_range),
+                    new_text=edit.new_text,
+                )
+                for edit in row.completion.edits
+            ],
+        )
+        for row in preview_document_embeddings(body.text)
     ]
 
 

@@ -11,9 +11,11 @@ from .definition import (
 from .embedding import (
     EmbeddingCompletion,
     EmbeddingEdit,
+    EmbeddingPreviewRow,
     TermDictionary,
     build_term_dictionary,
     complete_embeddings,
+    preview_document_embeddings,
 )
 from .references import (
     ReferenceGroup,
@@ -31,6 +33,7 @@ __all__ = [
     "DocumentAnalysis",
     "EmbeddingCompletion",
     "EmbeddingEdit",
+    "EmbeddingPreviewRow",
     "ParseStatistics",
     "ReferenceGroup",
     "ReferenceKind",
@@ -53,5 +56,6 @@ __all__ = [
     "find_references",
     "group_references",
     "prepare_rename",
+    "preview_document_embeddings",
     "rename_term",
 ]
