@@ -65,15 +65,19 @@ async def create(owner: str, draft: NewClipping) -> Clipping:
 
 
 async def update(owner: str, uid: UUID, draft: ClippingUpdate) -> Clipping:
-    """保存元が削除されていても、保存済み本文は編集できる."""
+    """選択の変更と本文スナップショットを同じrevisionで更新する."""
     async with atomic():
         await repo.lock_owner(owner)
         saved = await read(owner, uid)
         check_revision(saved, draft.revision)
+        if draft.selected_ids is not None:
+            await verify_selection(saved.resource_id, draft.selected_ids)
+        content = draft.model_dump(exclude_unset=True, exclude={"revision"})
+        if content.get("selected_ids") is None:
+            content.pop("selected_ids", None)
         updated = saved.model_copy(
             update={
-                "title": draft.title,
-                "text": draft.text,
+                **content,
                 "revision": saved.revision + 1,
                 **diagnostics(draft.text),
             },

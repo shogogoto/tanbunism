@@ -68,11 +68,12 @@ async def uid_exists(uid: str) -> bool:
 
 
 async def update(owner: str, clipping: Clipping) -> None:
-    """出典と作成日時を変えず、本文とタイトルだけ更新する."""
+    """出典と作成日時を変えず、選択・出力設定・本文を同時に更新する."""
     await adb.cypher_query(
         "MATCH (c:Clipping {owner_id:$owner,uid:$uid}) "
         "SET c.title=$title,c.text=$text,c.valid=$valid,c.warnings=$warnings, "
-        "c.revision=$revision,c.updated=timestamp()",
+        "c.selected_ids=$selected_ids,c.include_title=$include_title, "
+        "c.include_headings=$include_headings,c.revision=$revision,c.updated=timestamp()",
         {
             "owner": owner,
             "uid": clipping.uid.hex,
@@ -81,6 +82,9 @@ async def update(owner: str, clipping: Clipping) -> None:
             "valid": clipping.valid,
             "warnings": clipping.warnings,
             "revision": clipping.revision,
+            "selected_ids": [uid.hex for uid in clipping.selected_ids],
+            "include_title": clipping.include_title,
+            "include_headings": clipping.include_headings,
         },
     )
 

@@ -14,6 +14,8 @@ class ClippingContent(BaseModel):
     model_config = ConfigDict(extra="forbid")
     title: str = Field(min_length=1, max_length=120)
     text: str = Field(min_length=1, max_length=MAX_TEXT_CHARS)
+    include_title: bool | None = None
+    include_headings: bool | None = None
 
     @field_validator("title")
     @classmethod
@@ -37,6 +39,11 @@ class ClippingUpdate(ClippingContent):
     """他の画面で更新された内容を古い草稿で上書きしない."""
 
     revision: int = Field(ge=1)
+    selected_ids: list[UUID] | None = Field(
+        default=None,
+        min_length=1,
+        max_length=MAX_SELECTED,
+    )
 
 
 class ClippingSummary(BaseModel):
@@ -58,3 +65,5 @@ class Clipping(ClippingSummary):
     text: str
     valid: bool
     warnings: list[str]
+    include_title: bool | None = None
+    include_headings: bool | None = None

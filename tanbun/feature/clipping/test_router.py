@@ -203,3 +203,61 @@ async def test_invalid_content_and_wrong_resource_selection_do_not_persist(ac):
         )
         assert response.status_code in {404, 422}, response.text
     assert (await ac.get("/clippings", headers=headers)).json() == []
+
+
+async def selection_sources():
+    """選択を変更する元リソースと、混ぜてはいけない別リソースを用意."""
+    author = await aregister("local-selection@example.com")
+    _, local = await save_text(author.uid, "# 選択元\n  元の文\n  選び直した文\n")
+    _, local_nodes, _ = await restore_graph(local.uid)
+    _, foreign = await save_text(author.uid, "# 他\n  他の単文\n")
+    _, nodes, _ = await restore_graph(foreign.uid)
+    foreign_id = next(uid for uid, n in nodes.items() if str(n) == "他の単文")
+    return (
+        str(local.uid),
+        {str(n): str(uid) for uid, n in local_nodes.items()},
+        str(foreign_id),
+    )
+
+
+@mark_async_test()
+async def test_selection_and_output_options_are_restored_after_update(ac):
+    """チェックの変更を同じ切り抜きに保存し、出力設定も読み戻せる."""
+    headers, draft = await fixture()
+    resource_id, choices, foreign_id = await selection_sources()
+    draft = {**draft, "resource_id": resource_id, "selected_ids": [choices["元の文"]]}
+    response = await ac.post(
+        "/clippings",
+        headers=headers,
+        json={
+            **draft,
+            "include_title": True,
+            "include_headings": False,
+        },
+    )
+    saved = response.json()
+    path = f"/clippings/{saved['uid']}"
+    changes = {
+        "title": "新しいタイトル",
+        "text": "選び直した文\n",
+        "revision": 1,
+        "selected_ids": [choices["選び直した文"]],
+        "include_title": False,
+        "include_headings": True,
+    }
+    bad = await ac.put(
+        path,
+        headers=headers,
+        json={**changes, "selected_ids": [str(foreign_id)]},
+    )
+    assert bad.status_code == 422
+    assert (await ac.get(path, headers=headers)).json()["revision"] == 1
+    updated = await ac.put(path, headers=headers, json=changes)
+    assert updated.status_code == 200, updated.text
+    result = (await ac.get(path, headers=headers)).json()
+    assert result["selected_ids"] == [choices["選び直した文"]]
+    assert result["selected_ids"] != saved["selected_ids"]
+    assert result["include_title"] is False
+    assert result["include_headings"] is True
+    assert result["revision"] == 2
+    assert len((await ac.get("/clippings", headers=headers)).json()) == 1
