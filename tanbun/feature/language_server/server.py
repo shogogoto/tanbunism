@@ -26,6 +26,7 @@ from tanbun.feature.language_service import (
     group_references,
     prepare_rename,
     rename_term,
+    reverse_relations,
 )
 from tanbun.feature.language_service.analysis import (
     DocumentAnalysis,
@@ -113,7 +114,7 @@ def create_server() -> LanguageServer:
         _publish_diagnostics(ls, params.text_document.uri, [])
 
     _register_completion(server)
-    _register_embedding_completion(server)
+    _register_code_actions(server)
     register_embedding_review(server, _to_client_range)
     _register_definition(server)
     _register_references(server)
@@ -172,15 +173,15 @@ def _register_completion(server: LanguageServer) -> None:
         )
 
 
-def _register_embedding_completion(server: LanguageServer) -> None:
-    """現在行の一括埋め込みを標準Code Actionで返す。保存はしない."""
+def _register_code_actions(server: LanguageServer) -> None:
+    """埋め込み補完と関係の表示順反転を標準Code Actionで返す."""
     kind = types.CodeActionKind.RefactorRewrite
 
     @server.feature(
         types.TEXT_DOCUMENT_CODE_ACTION,
         types.CodeActionOptions(code_action_kinds=[kind]),
     )
-    def embedding_completion(
+    def code_actions(
         ls: LanguageServer,
         params: types.CodeActionParams,
     ) -> list[types.CodeAction]:
@@ -190,6 +191,7 @@ def _register_embedding_completion(server: LanguageServer) -> None:
         ):
             return []
         document = ls.workspace.get_text_document(params.text_document.uri)
+        reversals = _relation_reversal_actions(ls, document, params.range.start.line)
         current = SourceDocument(uri=params.text_document.uri, text=document.source)
         review = review_action(ls, current.uri)
         dictionary = build_term_dictionary((current,))
@@ -208,10 +210,11 @@ def _register_embedding_completion(server: LanguageServer) -> None:
                     kind=kind,
                     disabled=types.CodeActionDisabled(reason=result.warning),
                 ),
+                *reversals,
                 *review,
             ]
         if not result.edits:
-            return review
+            return [*reversals, *review]
         edits = [
             types.TextEdit(
                 range=_to_client_range(
@@ -223,35 +226,81 @@ def _register_embedding_completion(server: LanguageServer) -> None:
             )
             for edit in result.edits
         ]
-        capabilities = ls.protocol.client_capabilities.workspace
-        versioned = (
-            capabilities
-            and capabilities.workspace_edit
-            and capabilities.workspace_edit.document_changes
-        )
-        workspace_edit = (
-            types.WorkspaceEdit(
-                document_changes=[
-                    types.TextDocumentEdit(
-                        text_document=types.OptionalVersionedTextDocumentIdentifier(
-                            uri=current.uri,
-                            version=document.version,
-                        ),
-                        edits=edits,
-                    ),
-                ],
-            )
-            if versioned
-            else types.WorkspaceEdit(changes={current.uri: edits})
-        )
         return [
             types.CodeAction(
                 title="用語の埋め込み補完",
                 kind=kind,
-                edit=workspace_edit,
+                edit=_document_edit(ls, document, edits),
             ),
+            *reversals,
             *review,
         ]
+
+
+def _document_edit(
+    ls: LanguageServer,
+    document,
+    edits: list[types.TextEdit],
+) -> types.WorkspaceEdit:
+    """対応クライアントには未保存バッファのversionも付ける."""
+    capabilities = ls.protocol.client_capabilities.workspace
+    if (
+        capabilities
+        and capabilities.workspace_edit
+        and capabilities.workspace_edit.document_changes
+    ):
+        return types.WorkspaceEdit(
+            document_changes=[
+                types.TextDocumentEdit(
+                    text_document=types.OptionalVersionedTextDocumentIdentifier(
+                        uri=document.uri,
+                        version=document.version,
+                    ),
+                    edits=edits,
+                ),
+            ],
+        )
+    return types.WorkspaceEdit(changes={document.uri: edits})
+
+
+def _relation_reversal_actions(
+    ls: LanguageServer,
+    document,
+    line: int,
+) -> list[types.CodeAction]:
+    """複数行の編集位置だけをLSPの文字単位へ変換する."""
+    lines = document.source.splitlines(keepends=True)
+    return [
+        types.CodeAction(
+            title=f"関係を保って順番を反転: {result.label}",
+            kind=types.CodeActionKind.RefactorRewrite,
+            edit=_document_edit(
+                ls,
+                document,
+                [
+                    types.TextEdit(
+                        range=document.position_codec.range_to_client_units(
+                            lines,
+                            ServerTextRange(
+                                start=ServerTextPosition(
+                                    line=result.start_line,
+                                    character=0,
+                                ),
+                                end=ServerTextPosition(
+                                    line=result.end_line,
+                                    character=len(
+                                        lines[result.end_line].rstrip("\r\n"),
+                                    ),
+                                ),
+                            ),
+                        ),
+                        new_text=result.new_text,
+                    ),
+                ],
+            ),
+        )
+        for result in reverse_relations(document.source, line)
+    ]
 
 
 def _register_definition(server: LanguageServer) -> None:

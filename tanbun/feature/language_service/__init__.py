@@ -24,6 +24,7 @@ from .references import (
     find_references,
     group_references,
 )
+from .relation_reversal import RelationReversal, reverse_relations
 from .rename import RenameEdit, RenameError, RenameTarget, prepare_rename, rename_term
 from .symbols import TermSymbol, extract_term_symbols
 
@@ -38,6 +39,7 @@ __all__ = [
     "ReferenceGroup",
     "ReferenceKind",
     "ReferenceLocation",
+    "RelationReversal",
     "RenameEdit",
     "RenameError",
     "RenameTarget",
@@ -58,4 +60,5 @@ __all__ = [
     "prepare_rename",
     "preview_document_embeddings",
     "rename_term",
+    "reverse_relations",
 ]
