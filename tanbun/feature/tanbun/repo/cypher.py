@@ -10,6 +10,7 @@ from neo4j.graph import Path
 from tanbun.feature.domain.types import UUIDy
 from tanbun.feature.entry.mapper import MResource
 from tanbun.feature.repo.cypher import q_call_term_names
+from tanbun.feature.repo.search_text import q_text_match
 from tanbun.feature.tanbun.domain import LocationWithoutParents, UidStr
 from tanbun.feature.tanbun.repo.adj import AdjType
 from tanbun.feature.tanbun.repo.clause import OrderBy, WherePhrase
@@ -76,15 +77,14 @@ def q_stats(tgt: str, order_by: OrderBy | None = None) -> str:
 
 def q_where_tanbun(p: WherePhrase = WherePhrase.CONTAINS) -> str:
     """検索文字列が含まれている文と用語に紐づく文を返す."""
-    where_phrase = f"{p.value} $s"
     return f"""
         // 検索文字列が含まれる文 q_where_tanbun
-        MATCH (sent1: Sentence WHERE sent1.val {where_phrase})
+        MATCH (sent1: Sentence WHERE {q_text_match("sent1.val", "$s", p.value)})
         {q_call_term_names("sent1")}
         RETURN sent1 AS sent
         UNION
         // 検索文字列が含まれる用語
-        MATCH (term2: Term WHERE term2.val {where_phrase}),
+        MATCH (term2: Term WHERE {q_text_match("term2.val", "$s", p.value)}),
         (n1)-[:ALIAS]-*(term2: Term)-[:ALIAS]-*(n2: Term)
             -[:DEF]->(sent3: Sentence)
         UNWIND [n2, n1] AS name3

@@ -33,6 +33,16 @@ async def setup() -> LUser:  # noqa: D103
 
 
 @mark_async_test()
+async def test_search_resource_title_ignores_embedding_markers() -> None:
+    """タイトルの記号あり・なしの検索が同じResourceに一致する."""
+    user = await LUser(email="search-markers@example.com").save()
+    await save_text(user.uid, "# 科学の{方法}\n  方法: 手順\n  本文\n")
+    for query in ("科学の方法", "科学の{方法}"):
+        result = await search_resources(query)
+        assert result.total == 1
+
+
+@mark_async_test()
 async def test_search_resources() -> None:
     """リソース総数を取得."""
     await setup()

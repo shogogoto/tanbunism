@@ -55,6 +55,17 @@ async def test_public_quiz_search_terms_broken_and_inactive(u: LUser):
 
 
 @mark_async_test()
+async def test_public_quiz_search_ignores_term_markers(u: LUser):
+    """対象・選択肢の本文中の埋め込み記号をまたいで検索できる."""
+    ids = await _create_quiz_set(u.uid, "ccc")
+    await adb.cypher_query(
+        "MATCH (s:Sentence {val:'ccc'}) SET s.val='科学の{方法}を学ぶ'",
+    )
+    result = await search_public_quizzes("科学の方法", Paging())
+    assert {item.quiz.quiz_id for item in result.data} == set(ids)
+
+
+@mark_async_test()
 async def test_public_quiz_search_api_without_login(ac: AsyncClient, u: LUser):
     """匿名で閲覧でき、ページサイズは制限される."""
     ids = await _create_quiz_set(u.uid, "ccc")

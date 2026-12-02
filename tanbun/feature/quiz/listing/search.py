@@ -8,6 +8,7 @@ from pydantic import BaseModel
 from tanbun.feature.quiz.domain.domain import ReadableQuiz
 from tanbun.feature.quiz.repo.restore import restore_quiz_sources
 from tanbun.feature.repo.cypher import Paging
+from tanbun.feature.repo.search_text import q_text_match
 from tanbun.feature.tanbun.repo.clause import OrderBy
 from tanbun.feature.tanbun.repo.cypher import q_stats
 
@@ -49,12 +50,13 @@ async def search_public_quizzes(query: str, paging: Paging) -> QuizSearchResult:
         ORDER BY resource.uid, target.uid
         WITH creator, quiz, head(collect(DISTINCT resource)) AS resource,
              collect(DISTINCT target) AS targets
-        WHERE $query = '' OR ANY(t IN targets WHERE toLower(t.val) CONTAINS $query)
+        WHERE $query = '' OR ANY(t IN targets
+            WHERE {q_text_match("toLower(t.val)", "$query")})
           OR EXISTS {{
               MATCH (quiz)-[:QUIZ_TARGET|QUIZ_OPTION]->(s:Sentence)
-              WHERE toLower(s.val) CONTAINS $query
+              WHERE {q_text_match("toLower(s.val)", "$query")}
                  OR EXISTS {{ MATCH (term:Term)-[:DEF]->(s)
-                             WHERE toLower(term.val) CONTAINS $query }}
+                             WHERE {q_text_match("toLower(term.val)", "$query")} }}
           }}
         UNWIND targets AS target
         {q_stats("target", OrderBy())}

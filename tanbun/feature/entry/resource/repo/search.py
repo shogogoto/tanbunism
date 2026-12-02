@@ -14,6 +14,7 @@ from tanbun.feature.entry.domain import (
 from tanbun.feature.entry.mapper import MResource
 from tanbun.feature.entry.resource.stats.domain import ResourceStats
 from tanbun.feature.repo.cypher import Paging
+from tanbun.feature.repo.search_text import q_text_match
 from tanbun.feature.user.public_schema import UserReadPublic
 
 
@@ -42,7 +43,7 @@ async def search_resources(  # noqa: PLR0917
         skeys.append(q_ord)
 
     q = f"""
-        MATCH (r:Resource WHERE r.title CONTAINS $s)
+        MATCH (r:Resource WHERE {q_text_match("r.title", "$s")})
             -[:STATS]->(stat:ResourceStatsCache)
             , (u:User)<-[:OWNED|PARENT]-*(r)
         WHERE

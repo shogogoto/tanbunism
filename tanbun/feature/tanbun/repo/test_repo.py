@@ -1,6 +1,7 @@
 """test."""
 
 import networkx as nx
+import pytest
 from neomodel import adb
 from pytest_unordered import unordered
 
@@ -23,6 +24,34 @@ from .clause import OrderBy, WherePhrase
 @async_fixture()
 async def u() -> LUser:  # noqa: D103
     return await LUser(email="onex@gmail.com").save()
+
+
+@mark_async_test()
+@pytest.mark.parametrize(
+    "where",
+    [
+        WherePhrase.CONTAINS,
+        WherePhrase.STARTS_WITH,
+        WherePhrase.ENDS_WITH,
+        WherePhrase.EQUAL,
+    ],
+)
+async def test_search_across_term_markers(u: LUser, where: WherePhrase) -> None:
+    """用語埋め込みが検索文字列を分断せず、件数と一覧が一致する."""
+    await save_text(u.uid, "# search\n  方法: 手順の定義\n  科学の{方法}\n")
+    result = await search_tanbun("科学の方法", where=where)
+    assert result.total == 1
+    assert [row.sentence for row in result.data] == ["科学の{方法}"]
+    literal = await search_tanbun("科学の{方法}", where=where)
+    assert literal.total == 1
+
+
+@mark_async_test()
+async def test_regex_search_preserves_embedding_syntax(u: LUser) -> None:
+    """正規表現は埋め込み記号を削除せず評価する."""
+    await save_text(u.uid, "# regex\n  方法: 手順\n  科学の{方法}\n")
+    result = await search_tanbun(r"科学の\{方法\}", where=WherePhrase.REGEX)
+    assert result.total == 1
 
 
 @mark_async_test()
