@@ -24,15 +24,19 @@ async def u() -> LUser:  # noqa: D103
 
 
 @mark_async_test()
+@pytest.mark.parametrize("define_terms", [False, True])
 async def test_removed_quiz_sentence_is_retired_but_unreferenced_is_deleted(
     u: LUser,
+    define_terms: bool,  # noqa: FBT001
 ) -> None:
     """Quizの参照は保ち、参照されない削除単文はDBから消す."""
-    old = """
+    referenced = "Old, Alias: " if define_terms else ""
+    disposable = "Disposable: " if define_terms else ""
+    old = f"""
         # title
             remain
-            referenced old sentence
-            disposable old sentence
+            {referenced}referenced old sentence
+            {disposable}disposable old sentence
     """
     _, resource = await save_text(u.uid, old)
     quiz_uid = uuid4().hex

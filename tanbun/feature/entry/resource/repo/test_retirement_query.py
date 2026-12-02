@@ -10,6 +10,7 @@ def test_retire_or_delete_sentence_query_preserves_quiz_reference() -> None:
     """Quiz参照の有無で退役と物理削除を分ける."""
     [query] = retire_or_delete_sentence_qs(["old sentence"], {"old sentence": "n0"})
 
+    assert query.startswith("WITH *\n")
     assert "QUIZ_TARGET|QUIZ_OPTION|CORRECT" in query
     assert "MERGE (q)-[:BROKEN_BY]->(n0)" in query
     assert "REMOVE n0:Sentence" in query

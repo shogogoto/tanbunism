@@ -18,6 +18,7 @@ def retire_or_delete_sentence_qs(
 
     Quizとの元の関係は、後から同じ単文へ再接続する際の判断材料として残す。
     利用可能なQuizかどうかは ``BROKEN_BY`` 関係の有無から判断する。
+    用語削除などの更新句の後にも接続できるよう、WITHでクエリを区切る。
     """
     queries = []
     for sentence in sentences:
@@ -25,6 +26,7 @@ def retire_or_delete_sentence_qs(
         result_var = f"retired_{var}"
         queries.append(
             f"""
+            WITH *
             CALL ({var}, root) {{
                 OPTIONAL MATCH (quiz:Quiz)-[:{QUIZ_SENTENCE_RELS}]->({var})
                 WITH {var}, [q IN collect(DISTINCT quiz) WHERE q IS NOT NULL]
