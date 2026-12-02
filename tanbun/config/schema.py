@@ -12,6 +12,7 @@ from neomodel.async_.core import AsyncDatabase
 from tanbun.config.database import database_budget
 from tanbun.config.env import Settings
 from tanbun.feature.achievement.label import LArchievement
+from tanbun.feature.article.label import LArticle
 from tanbun.feature.bookmark.label import LBookmark, LBookmarkFolder
 from tanbun.feature.clipping.label import LClipping
 from tanbun.feature.entry.label import (
@@ -30,6 +31,7 @@ from tanbun.feature.tanbun.label import LInterval, LQuoterm, LSentence, LTerm
 from tanbun.feature.user.label import LAccount, LUser
 
 ASYNC_LABELS = (
+    LArticle,
     LClipping,
     LBookmark,
     LBookmarkFolder,
