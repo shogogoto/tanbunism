@@ -7,7 +7,7 @@ from pathlib import Path
 from uuid import UUID
 
 import chardet  # 文字エンコーディング検出用
-from fastapi import APIRouter, UploadFile
+from fastapi import APIRouter, Response, UploadFile
 
 from tanbun.feature.domain.datetime import TZ
 from tanbun.feature.entry.domain import (
@@ -27,6 +27,11 @@ from tanbun.feature.entry.namespace import (
     sync_namespace,
 )
 from tanbun.feature.entry.resource.import_control import resource_import_controller
+from tanbun.feature.entry.resource.import_match import (
+    ImportFileMatch,
+    ImportMatchRequest,
+    match_imports,
+)
 from tanbun.feature.entry.resource.import_settings import (
     ResourceImportSettings,
     get_resource_import_settings,
@@ -121,6 +126,17 @@ async def post_text(
         )
         await prepare_imported_resource_learning(user.id, m)
     return ResourceTextSaveResult(resource_id=m.uid.hex, changed=changed)
+
+
+@router.post("/resource-text/match")
+async def match_resource_files(
+    body: ImportMatchRequest,
+    user: ActiveUser,
+    response: Response,
+) -> list[ImportFileMatch]:
+    """本人のファイルの送信前照合。本文解析・保存・鍵の発行はしない."""
+    response.headers["Cache-Control"] = "no-store"
+    return await match_imports(user.uid.hex, body.files)
 
 
 @router.post(
