@@ -22,8 +22,21 @@ from .domain import (
     SourceRef,
 )
 from .sources import resolve_sources
+from .terms import TermCandidate, search_terms
 
 router = APIRouter(prefix="/articles", tags=["articles"])
+
+
+@router.get("/terms")
+async def term_candidates(
+    user: ActiveUser,
+    response: Response,
+    q: Annotated[str, Query(min_length=1, max_length=128)],
+    limit: Annotated[int, Query(ge=1, le=20)] = 12,
+) -> list[TermCandidate]:
+    """本人の用語名だけを補完検索する。全文解析や書き込みはしない."""
+    response.headers["Cache-Control"] = "no-store"
+    return await search_terms(user.uid.hex, q, limit)
 
 
 @router.get("/public")

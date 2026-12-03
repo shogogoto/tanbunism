@@ -14,6 +14,7 @@ class SourceKind(StrEnum):
 
     CLIPPING = "clipping"
     BOOKMARK = "bookmark"
+    TERM = "term"
 
 
 class SourceRef(BaseModel):
