@@ -36,7 +36,27 @@ def export(text, choose=None):
         for uid, n in nodes.items()
         if selectable(n) and (choose is None or str(n) in choose)
     ]
-    return reconstruct(graph, nodes, terms, root, selected, title="デモ")
+    result = reconstruct(graph, nodes, terms, root, selected, title="デモ")
+    assert "\n".join(line.text for line in result.lines) + "\n" == result.text
+    assert all(
+        line.source_id is None or line.source_id in selected for line in result.lines
+    )
+    return result
+
+
+def test_output_lines_keep_source_id_for_inline_conclusions():
+    """一つの単文から派生した出力行も、同じ単文として選択解除する."""
+    result = export("# 書籍\n  筆算: インド->アラビア->ヨーロッパ\n")
+    assert result.lines[0].source_id is None
+    body = result.lines[1:]
+    assert len(body) == 3  # noqa: PLR2004
+    assert len({line.source_id for line in body}) == 1
+    assert body[0].source_id is not None
+    assert [line.text for line in body] == [
+        "  筆算: インド",
+        "    -> アラビア",
+        "      -> ヨーロッパ",
+    ]
 
 
 def semantic_edges(network):

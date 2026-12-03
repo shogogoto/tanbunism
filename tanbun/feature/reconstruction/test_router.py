@@ -31,6 +31,7 @@ async def test_public_resource_reconstruction_is_read_only_and_keeps_relations(a
     assert response.status_code == 200, response.text
     assert response.headers["cache-control"] == "no-store"
     result = response.json()
+    assert "\n".join(line["text"] for line in result["lines"]) + "\n" == result["text"]
     assert result["valid"] is True
     assert "    <- 前提\n" in result["text"]
     assert "    ex. 具体例\n" in result["text"]

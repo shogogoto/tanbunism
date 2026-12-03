@@ -23,12 +23,20 @@ MAX_DEPTH = 40
 MAX_TEXT_CHARS = 64000
 
 
+class ReconstructedMemoLine(BaseModel):
+    """出力の一部分。複数行・再登場も元の単文IDでまとめて選択する."""
+
+    text: str
+    source_id: UUID | None = None
+
+
 class ReconstructedMemo(BaseModel):
     """再構成結果。検査エラーがあってもデモ用の本文と理由を返す."""
 
     text: str
     warnings: list[str]
     valid: bool
+    lines: list[ReconstructedMemoLine]
 
 
 def selectable(node: KNode) -> bool:
@@ -115,7 +123,7 @@ def reconstruct(
     lines = _plan(ordered, parents, relations)
     references = Counter(line.node for line in lines if line.reference)
     names = _reference_names(ordered, terms, references)
-    text = _render_memo(
+    rendered = _render_memo(
         lines,
         nodes,
         terms,
@@ -123,6 +131,7 @@ def reconstruct(
         title=title,
         include_title=include_title,
     )
+    text = "\n".join(line.text for line in rendered) + "\n"
     if len(text) > MAX_TEXT_CHARS:
         msg = "再構成したメモが長すぎます。選択範囲を小さくしてください。"
         raise ValueError(msg)
@@ -132,16 +141,19 @@ def reconstruct(
         text=text,
         warnings=list(dict.fromkeys(warnings)),
         valid=not inspection.errors,
+        lines=rendered,
     )
 
 
 def _render_memo(lines, nodes, terms, names, *, title, include_title):
-    output = [f"# {memo_title(title)}"] if include_title else []
+    output = (
+        [ReconstructedMemoLine(text=f"# {memo_title(title)}")] if include_title else []
+    )
     section_depth = 0
     for line in lines:
         value = str(nodes[line.node]).lstrip()
         if not line.reference and value.startswith("#"):
-            output.append(value)
+            output.append(ReconstructedMemoLine(text=value))
             section_depth = line.depth
             continue
         depth = (
@@ -156,8 +168,14 @@ def _render_memo(lines, nodes, terms, names, *, title, include_title):
             line.reference,
             line.edge,
         )
-        output.extend(_render_line(rendered, nodes, terms, names))
-    return "\n".join(output) + "\n"
+        output.extend(
+            ReconstructedMemoLine(
+                text=text,
+                source_id=line.node if selectable(nodes[line.node]) else None,
+            )
+            for text in _render_line(rendered, nodes, terms, names)
+        )
+    return output
 
 
 def _heading_ancestors(chosen, parents, nodes, root):
