@@ -81,6 +81,8 @@ class ArticleSummary(BaseModel):
     revision: int
     created: int
     updated: int
+    published_revision: int | None = None
+    published_at: int | None = None
 
 
 class Article(ArticleSummary):
@@ -88,3 +90,26 @@ class Article(ArticleSummary):
 
     text: str
     sources: list[ArticleSource]
+
+
+class PublicationRequest(BaseModel):
+    """保存済みのどの版を公開・非公開にするかを明示する."""
+
+    model_config = ConfigDict(extra="forbid")
+    revision: int = Field(ge=1)
+
+
+class PublicArticleSummary(BaseModel):
+    """公開時に明示した内容と公開プロフィールだけを返す."""
+
+    uid: UUID
+    title: str
+    published_at: int
+    author_name: str
+    author_username: str | None = None
+
+
+class PublicArticle(PublicArticleSummary):
+    """下書き・素材から独立した、公開操作時点の本文."""
+
+    text: str

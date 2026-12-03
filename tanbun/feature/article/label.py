@@ -4,7 +4,7 @@ from neomodel import AsyncStructuredNode, StringProperty, UniqueIdProperty
 
 
 class LArticle(AsyncStructuredNode):
-    """既存Resourceとは独立した、本人専用の下書き."""
+    """既存Resourceとは独立した、下書きと任意の公開版を持つ記事."""
 
     __label__ = "Article"
     uid = UniqueIdProperty()

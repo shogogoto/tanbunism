@@ -80,3 +80,25 @@ async def delete(owner: str, uid: UUID, revision: int) -> None:
         article = await read(owner, uid)
         check_revision(article, revision)
         await repo.delete(owner, uid.hex)
+
+
+async def set_publication(
+    owner: str,
+    uid: UUID,
+    revision: int,
+    *,
+    publish: bool,
+) -> Article:
+    """保存・公開・取り下げを同じ所有者ロックとrevisionで直列化する."""
+    async with atomic():
+        await repo.lock_owner(owner)
+        article = await read(owner, uid)
+        check_revision(article, revision)
+        if publish:
+            if not article.text.strip():
+                raise HTTPException(422, "本文を入力して保存してから公開してください。")
+            if article.published_revision != article.revision:
+                await repo.publish(owner, uid.hex)
+        elif article.published_at is not None:
+            await repo.unpublish(owner, uid.hex)
+        return await read(owner, uid)

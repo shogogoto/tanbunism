@@ -1,9 +1,9 @@
-"""ArticleのAPIは全て認証済み所有者に限定する."""
+"""Articleの編集は所有者限定、公開版の読み取りだけを匿名に開放する."""
 
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Query, Response
+from fastapi import APIRouter, HTTPException, Query, Response
 
 from tanbun.feature.language_service.analysis import DocumentAnalysis, analyze
 from tanbun.feature.user.router_util import ActiveUser
@@ -16,11 +16,39 @@ from .domain import (
     ArticleSummary,
     ArticleUpdate,
     NewArticle,
+    PublicArticle,
+    PublicArticleSummary,
+    PublicationRequest,
     SourceRef,
 )
 from .sources import resolve_sources
 
 router = APIRouter(prefix="/articles", tags=["articles"])
+
+
+@router.get("/public")
+async def list_public_articles(
+    response: Response,
+    limit: Annotated[int, Query(ge=1, le=100)] = 50,
+    offset: Annotated[int, Query(ge=0, le=100_000)] = 0,
+) -> list[PublicArticleSummary]:
+    """ログイン不要の公開記事一覧。取り下げをキャッシュに残さない."""
+    response.headers["Cache-Control"] = "no-store"
+    return await repo.list_public(limit, offset)
+
+
+@router.get("/public/{uid}")
+async def read_public_article(uid: UUID, response: Response) -> PublicArticle:
+    """存在しない記事と非公開記事を同じ404として扱う."""
+    response.headers["Cache-Control"] = "no-store"
+    article = await repo.read_public(uid.hex)
+    if article is None:
+        raise HTTPException(
+            404,
+            "公開記事が見つかりません。",
+            headers={"Cache-Control": "no-store"},
+        )
+    return article
 
 
 @router.get("")
@@ -100,3 +128,27 @@ async def delete_article(
     """元のResource・引用資料は削除しない."""
     await usecase.delete(user.uid.hex, uid, revision)
     return Response(status_code=204, headers={"Cache-Control": "no-store"})
+
+
+@router.post("/{uid}/publication")
+async def publish_article(
+    uid: UUID,
+    body: PublicationRequest,
+    user: ActiveUser,
+    response: Response,
+) -> Article:
+    """本人が保存済みの本文を明示的に公開する."""
+    response.headers["Cache-Control"] = "no-store"
+    return await usecase.set_publication(user.uid.hex, uid, body.revision, publish=True)
+
+
+@router.delete("/{uid}/publication")
+async def unpublish_article(
+    uid: UUID,
+    user: ActiveUser,
+    response: Response,
+    revision: Annotated[int, Query(ge=1)],
+) -> Article:
+    """公開URLを取り下げる。下書きは削除しない."""
+    response.headers["Cache-Control"] = "no-store"
+    return await usecase.set_publication(user.uid.hex, uid, revision, publish=False)

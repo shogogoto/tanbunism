@@ -1,10 +1,16 @@
-"""ArticleのDBアクセスは必ず所有者で絞る."""
+"""下書きは所有者で絞り、公開版は明示的な公開プロパティだけから取得する."""
 
 import json
 
 from neomodel import adb
 
-from .domain import Article, ArticleSource, ArticleSummary
+from .domain import (
+    Article,
+    ArticleSource,
+    ArticleSummary,
+    PublicArticle,
+    PublicArticleSummary,
+)
 
 
 async def lock_owner(owner: str) -> None:
@@ -19,7 +25,8 @@ async def list_articles(owner: str) -> list[ArticleSummary]:
     """素材や大きな本文を取得せず一覧にする."""
     rows, _ = await adb.cypher_query(
         "MATCH (a:Article {owner_id:$owner}) "
-        "RETURN a{.uid,.title,.revision,.created,.updated} "
+        "RETURN a{.uid,.title,.revision,.created,.updated,"
+        ".published_revision,.published_at} "
         "ORDER BY a.updated DESC,a.uid",
         {"owner": owner},
     )
@@ -84,3 +91,57 @@ async def delete(owner: str, uid: str) -> None:
         "MATCH (a:Article {owner_id:$owner,uid:$uid}) DETACH DELETE a",
         {"owner": owner, "uid": uid},
     )
+
+
+async def publish(owner: str, uid: str) -> None:
+    """保存済みの本文のみを公開版へコピーする。素材は含めない."""
+    await adb.cypher_query(
+        "MATCH (a:Article {owner_id:$owner,uid:$uid}) "
+        "SET a.published_title=a.title,a.published_text=a.text,"
+        "a.published_revision=a.revision+1,a.revision=a.revision+1,"
+        "a.published_at=timestamp(),a.updated=timestamp()",
+        {"owner": owner, "uid": uid},
+    )
+
+
+async def unpublish(owner: str, uid: str) -> None:
+    """下書きは残し、公開版だけを取り下げる."""
+    await adb.cypher_query(
+        "MATCH (a:Article {owner_id:$owner,uid:$uid}) "
+        "SET a.revision=a.revision+1,a.updated=timestamp() "
+        "REMOVE a.published_title,a.published_text,a.published_revision,a.published_at",
+        {"owner": owner, "uid": uid},
+    )
+
+
+def public_projection(*, with_text: bool) -> str:
+    """公開レスポンスは許可した項目だけで構成する."""
+    text = ",text:a.published_text" if with_text else ""
+    return (
+        "a{.uid,title:a.published_title,.published_at,"
+        "author_name:coalesce(u.display_name,u.username,'Tanbunismユーザー'),"
+        f"author_username:u.username{text}}}"
+    )
+
+
+async def list_public(limit: int = 50, offset: int = 0) -> list[PublicArticleSummary]:
+    """公開済みの記事のみを新しい順で返す."""
+    rows, _ = await adb.cypher_query(
+        "MATCH (a:Article)-[:OWNED]->(u:User {is_active:true}) "
+        "WHERE a.published_at IS NOT NULL "
+        f"RETURN {public_projection(with_text=False)} "
+        "ORDER BY a.published_at DESC,a.uid SKIP $offset LIMIT $limit",
+        {"offset": offset, "limit": limit},
+    )
+    return [PublicArticleSummary(**row[0]) for row in rows]
+
+
+async def read_public(uid: str) -> PublicArticle | None:
+    """所有者向け取得を流用せず、公開版だけを読む."""
+    rows, _ = await adb.cypher_query(
+        "MATCH (a:Article {uid:$uid})-[:OWNED]->(u:User {is_active:true}) "
+        "WHERE a.published_at IS NOT NULL "
+        f"RETURN {public_projection(with_text=True)}",
+        {"uid": uid},
+    )
+    return PublicArticle(**rows[0][0]) if rows else None
