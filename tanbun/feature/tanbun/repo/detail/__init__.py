@@ -64,7 +64,7 @@ def _row2tanbun(sent, names, alias, when, stats) -> Tanbun:
     return Tanbun(
         sentence=sent.get("val"),
         uid=sent.get("uid"),
-        term=Term.create(*names, alias=alias) if names else None,
+        term=Term.create(*names, alias=alias) if names or alias is not None else None,
         stats=stats,
         additional=Additional(
             when=when.get("val") if when is not None else None,

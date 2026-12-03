@@ -3,6 +3,8 @@
 from time import sleep
 
 import networkx as nx
+import pytest
+from neomodel import adb
 from pytest_unordered import unordered
 
 from tanbun.conftest import async_fixture, mark_async_test
@@ -50,6 +52,55 @@ async def common(  # noqa: D103
     g = nx.relabel_nodes(sn.g, dupmap) if len(dupmap) > 0 else sn.g
 
     assert g.edges() == unordered(db_sn.g.edges())
+
+
+@mark_async_test()
+@pytest.mark.parametrize("alias_only", [False, True])
+async def test_add_embedded_terms_to_existing_modal_logic_sentence(
+    u: LUser,
+    alias_only: bool,  # noqa: FBT001
+) -> None:
+    """既存の用語を後から本文へ埋め込んでも差分更新できる."""
+    old = """# 様相論理
+  必然: いかなる場合にも真
+  可能: ある場合には真
+  □P ≡ ¬◇¬P 必然的にP ≡ Pでないことが不可能
+"""
+    if alias_only:
+        old += "  P1 | 別名だけの単文\n"
+    updated = old.replace(
+        "□P ≡ ¬◇¬P 必然的にP ≡ Pでないことが不可能",
+        "□P ≡ ¬◇¬P {必然}的にP ≡ Pでないことが不{可能}",
+    )
+    await common(u, old, updated)
+
+
+@mark_async_test()
+async def test_update_previously_unlabeled_alias_definition(u: LUser) -> None:
+    """以前の保存処理でラベルを失った別名定義も再送で復元できる."""
+    old = "# title\n  P1 | 別名だけの単文\n  必然である\n"
+    _, resource = await save_text(u.uid, old)
+    await adb.cypher_query(
+        """
+        MATCH (term:Term)-[:DEF]->(:Sentence {resource_uid: $uid})
+        REMOVE term:Term
+        """,
+        params={"uid": resource.uid.hex},
+    )
+    updated = parse2net(old.replace("必然である", "{P1}は必然である"))
+    for _ in range(2):
+        await update_resource_diff(resource.uid, updated)
+        restored, _uids = await restore_sysnet(resource.uid)
+        assert set(updated.terms) == set(restored.terms)
+        assert updated.g.edges() == unordered(restored.g.edges())
+
+
+@mark_async_test()
+@pytest.mark.parametrize("definition", ["P1 | 別名だけの単文", "P1 | 用語, 別名: 定義"])
+async def test_insert_definition_preserves_alias(u: LUser, definition: str) -> None:
+    """差分追加でも別名と複数の用語名を保存する."""
+    old = "# title\n  最初の単文\n"
+    await common(u, old, f"{old}  {definition}\n  {{P1}}を参照\n")
 
 
 @mark_async_test()

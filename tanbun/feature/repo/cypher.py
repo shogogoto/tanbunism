@@ -43,7 +43,7 @@ def q_call_term_names(var: str) -> str:
             WITH p, LENGTH(p) as len, r
             ORDER BY len DESC
             LIMIT 1
-            RETURN nodes(p) as names
+            RETURN [node IN nodes(p) WHERE node.val IS NOT NULL] as names
                 , r.alias AS alias
         }}
     """

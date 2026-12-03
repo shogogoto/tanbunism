@@ -173,7 +173,7 @@ async def restore_undersentnet(  # noqa: PLR0914
             euid = to_uuid(e.get("uid"))
             EdgeType(r.type.lower()).add_edge(g, suid, euid)
             uids[euid] = to_tanbun(e)
-        if len(names) > 0:
+        if names or alias is not None:
             term = Term.create(*names, alias=alias)
             terms[suid] = term
     return g, uids, terms

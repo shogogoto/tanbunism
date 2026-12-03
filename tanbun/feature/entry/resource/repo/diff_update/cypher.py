@@ -5,8 +5,14 @@ from uuid import UUID
 
 from lark import Token
 
+from tanbun.feature.domain.graph.edge_type import EdgeType
 from tanbun.feature.domain.types import Duplicable, to_uuid
-from tanbun.feature.entry.resource.repo.save import EdgeRel, cypher_string, rel2q
+from tanbun.feature.entry.resource.repo.save import (
+    EdgeRel,
+    cypher_string,
+    q_create_node,
+    rel2q,
+)
 from tanbun.feature.parsing.primitive.quoterm.domain import Quoterm
 from tanbun.feature.parsing.primitive.term import Term
 from tanbun.feature.parsing.primitive.time import WhenNode
@@ -94,11 +100,12 @@ def insert_term_q(
     if not isinstance(df, Def):
         raise TypeError
     s = new2old_sent.get(df.sentence, df.sentence)
-    var = varnames[s]
-    q = f"CREATE ({var})<-[:DEF]-(:Term {{val: {cypher_string(term.names[0])}}})"
-    for name in term.names[1:]:
-        q += f"-[:ALIAS]->(:Term {{val: {cypher_string(name)}}})"
-    return q
+    term_vars = {s: varnames[s], term: f"inserted_term_{varnames[s]}"}
+    nodes = q_create_node(term, term_vars)
+    relations = rel2q((term, s, EdgeType.DEF), term_vars)
+    if not isinstance(nodes, list) or not isinstance(relations, list):
+        raise TypeError
+    return "\n".join([*nodes, *relations])
 
 
 def update_sentence_q(

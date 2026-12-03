@@ -17,6 +17,7 @@ from tanbun.feature.parsing.primitive.heading import include_heading
 from tanbun.feature.parsing.sysnet import SysNet
 from tanbun.feature.parsing.sysnet.systats.nw1_n1 import NwOp
 from tanbun.feature.parsing.tree2net import parse2net
+from tanbun.feature.tanbun.repo.detail import fetch_tanbuns_with_detail
 from tanbun.feature.user.label import LUser
 
 from .restore import (
@@ -76,6 +77,21 @@ async def test_save_and_restore(sn: SysNet) -> None:
     diff_stc = set(sn.sentences) - set(r.sentences)
     assert len(diff_stc) == 0
     assert sn.whens == unordered(r.whens)
+
+
+@mark_async_test()
+async def test_save_and_restore_alias_only_definition(u: LUser) -> None:
+    """名前のない別名定義も用語ノードとして保存・復元する."""
+    original, resource = await save_text(
+        u.uid,
+        "# title\n  P1 | 別名だけの単文\n  {P1}を参照\n",
+    )
+    restored, uids = await restore_sysnet(resource.uid)
+
+    assert set(original.terms) == set(restored.terms)
+    assert original.g.edges() == unordered(restored.g.edges())
+    details = await fetch_tanbuns_with_detail([uids["別名だけの単文"].hex])
+    assert next(iter(details.values())).term == original.terms[0]
 
 
 @mark_async_test()

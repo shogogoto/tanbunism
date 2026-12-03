@@ -86,7 +86,7 @@ def q_create_node(
                 f"{{val: {cypher_string(n)}, uid: '{uid}'}})"
             )
         case Term():
-            ret = []
+            ret = [f"CREATE ({var}:Term)"] if n.has_only_alias else []
             for i, name in enumerate(n.names):
                 ivar = f"{var}_{i}" if i > 0 else var
                 c = f"CREATE ({ivar}:Term {{val: {cypher_string(name)}}})"
