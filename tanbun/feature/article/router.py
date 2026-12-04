@@ -5,13 +5,13 @@ from uuid import UUID
 
 from fastapi import APIRouter, HTTPException, Query, Response
 
-from tanbun.feature.language_service.analysis import DocumentAnalysis, analyze
+from tanbun.feature.language_service.analysis import DocumentAnalysis
 from tanbun.feature.user.router_util import ActiveUser
 
 from . import repo, usecase
 from .domain import (
     Article,
-    ArticleContent,
+    ArticleAnalysisContent,
     ArticleSource,
     ArticleSummary,
     ArticleUpdate,
@@ -21,6 +21,7 @@ from .domain import (
     PublicationRequest,
     SourceRef,
 )
+from .imports import analyze_imported_article, resolve_imports
 from .sources import resolve_sources
 from .terms import TermCandidate, search_terms
 
@@ -33,10 +34,11 @@ async def term_candidates(
     response: Response,
     q: Annotated[str, Query(min_length=1, max_length=128)],
     limit: Annotated[int, Query(ge=1, le=20)] = 12,
+    resource_id: UUID | None = None,
 ) -> list[TermCandidate]:
     """本人の用語名だけを補完検索する。全文解析や書き込みはしない."""
     response.headers["Cache-Control"] = "no-store"
-    return await search_terms(user.uid.hex, q, limit)
+    return await search_terms(user.uid.hex, q, limit, resource_id)
 
 
 @router.get("/public")
@@ -73,21 +75,22 @@ async def list_articles(user: ActiveUser, response: Response) -> list[ArticleSum
 
 @router.post("/analysis")
 async def analyze_article(
-    body: ArticleContent,
+    body: ArticleAnalysisContent,
     user: ActiveUser,
     response: Response,
 ) -> DocumentAnalysis:
     """自分の本文だけを既存の言語サービスで検査する。引用とは混ぜない."""
     response.headers["Cache-Control"] = "no-store"
-    text = (
-        body.text
-        if body.text.lstrip().startswith("# ")
-        else "# "
-        + body.title
-        + "\n"
-        + "\n".join("  " + line for line in body.text.splitlines())
+    saved = (
+        await usecase.read(user.uid.hex, body.article_id) if body.article_id else None
     )
-    return analyze(text.rstrip("\r\n") + "\n")
+    imports, issues = await resolve_imports(
+        user.uid.hex,
+        body.text,
+        body.imports,
+        saved.imports if saved else [],
+    )
+    return analyze_imported_article(body.title, body.text, imports, issues)
 
 
 @router.get("/{uid}")
@@ -152,7 +155,13 @@ async def publish_article(
 ) -> Article:
     """本人が保存済みの本文を明示的に公開する."""
     response.headers["Cache-Control"] = "no-store"
-    return await usecase.set_publication(user.uid.hex, uid, body.revision, publish=True)
+    return await usecase.set_publication(
+        user.uid.hex,
+        uid,
+        body.revision,
+        publish=True,
+        include_imported_definitions=body.include_imported_definitions,
+    )
 
 
 @router.delete("/{uid}/publication")

@@ -27,7 +27,12 @@ OWN_RESOURCE = (
 )
 
 
-async def search_terms(owner: str, query: str, limit: int) -> list[TermCandidate]:
+async def search_terms(
+    owner: str,
+    query: str,
+    limit: int,
+    resource_id: UUID | None = None,
+) -> list[TermCandidate]:
     """名前の前方一致だけを調べ、統計・グラフ・件数集計は取得しない."""
     query = query.strip()
     if not query or not query.replace("{", "").replace("}", "").replace("`", ""):
@@ -36,11 +41,17 @@ async def search_terms(owner: str, query: str, limit: int) -> list[TermCandidate
         f"MATCH (t:Term) WHERE {q_text_match('t.val', '$query', 'STARTS WITH')} "
         "MATCH (t)<-[:ALIAS*0..]-(:Term)-[:DEF]->(s:Sentence) "
         + OWN_RESOURCE
+        + "WHERE $resource IS NULL OR r.uid=$resource "
         + "WITH DISTINCT t.val AS name,s,r "
         "ORDER BY CASE WHEN name=$query THEN 0 ELSE 1 END,size(name),name,r.uid,s.uid "
         "LIMIT $limit "
         "RETURN name,s.uid,substring(s.val,0,240),r.uid,r.title",
-        {"owner": owner, "query": query, "limit": limit},
+        {
+            "owner": owner,
+            "query": query,
+            "limit": limit,
+            "resource": resource_id.hex if resource_id else None,
+        },
     )
     return [
         TermCandidate(

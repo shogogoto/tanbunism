@@ -1,5 +1,7 @@
 """Articleの下書きと、元資料から独立した引用スナップショット."""
 
+from __future__ import annotations
+
 from enum import StrEnum
 from uuid import UUID
 
@@ -7,6 +9,29 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 MAX_ARTICLE_TEXT = 100_000
 MAX_SOURCES = 20
+
+
+class ImportRef(BaseModel):
+    """Article内の短い名前空間を、改名されても変わらないResource IDへ結ぶ."""
+
+    model_config = ConfigDict(extra="forbid")
+    alias: str = Field(pattern=r"^[A-Z]+$", max_length=8)
+    resource_id: UUID
+
+
+class ImportedDefinition(BaseModel):
+    """明示的に参照した用語の定義だけを保持する."""
+
+    name: str
+    sentence_id: UUID
+    text: str
+
+
+class ArticleImport(ImportRef):
+    """Resourceの名前空間と、記事が使っている定義の保存時点の内容."""
+
+    resource_name: str
+    definitions: list[ImportedDefinition] = Field(default_factory=list)
 
 
 class SourceKind(StrEnum):
@@ -42,6 +67,16 @@ class ArticleContent(BaseModel):
     title: str = Field(min_length=1, max_length=120)
     text: str = Field(default="", max_length=MAX_ARTICLE_TEXT)
     sources: list[SourceRef] = Field(default_factory=list, max_length=MAX_SOURCES)
+    imports: list[ImportRef] = Field(default_factory=list, max_length=100)
+
+    @field_validator("imports")
+    @classmethod
+    def unique_import_aliases(cls, values: list[ImportRef]) -> list[ImportRef]:
+        """同じ別名を異なる参照先へ二重に割り当てない."""
+        if len({value.alias for value in values}) != len(values):
+            msg = "importの別名が重複しています。"
+            raise ValueError(msg)
+        return values
 
     @field_validator("title")
     @classmethod
@@ -91,6 +126,7 @@ class Article(ArticleSummary):
 
     text: str
     sources: list[ArticleSource]
+    imports: list[ArticleImport] = Field(default_factory=list)
 
 
 class PublicationRequest(BaseModel):
@@ -98,6 +134,7 @@ class PublicationRequest(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
     revision: int = Field(ge=1)
+    include_imported_definitions: bool = False
 
 
 class PublicArticleSummary(BaseModel):
@@ -114,3 +151,19 @@ class PublicArticle(PublicArticleSummary):
     """下書き・素材から独立した、公開操作時点の本文."""
 
     text: str
+    definitions: list[PublicDefinition] = Field(default_factory=list)
+
+
+class PublicDefinition(BaseModel):
+    """著者が確認して公開した、参照用語の説明と出典名."""
+
+    alias: str
+    name: str
+    text: str
+    resource_name: str
+
+
+class ArticleAnalysisContent(ArticleContent):
+    """編集中の記事IDがあれば本人の保存済みimportも参照する."""
+
+    article_id: UUID | None = None

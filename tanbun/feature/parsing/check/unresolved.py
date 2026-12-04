@@ -34,7 +34,7 @@ def find_unresolved_reference_issues(text: str) -> tuple[ParseIssue, ...]:
     definitions = _defined_names(text)
     unresolved = [
         reference
-        for reference in _references(text)
+        for reference in find_term_references(text)
         if reference.name not in definitions
     ]
     counts = Counter(reference.name for reference in unresolved)
@@ -63,7 +63,8 @@ def _defined_names(text: str) -> set[str]:
     return {name for name in definitions if name}
 
 
-def _references(text: str) -> tuple[TermReference, ...]:
+def find_term_references(text: str) -> tuple[TermReference, ...]:
+    """埋め込みと用語引用の名前・位置を、式とエスケープを除いて返す."""
     protected = protect_escaped_braces(text)
     references = []
     for line_number, line in enumerate(protected.splitlines()):

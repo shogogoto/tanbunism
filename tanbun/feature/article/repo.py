@@ -6,10 +6,12 @@ from neomodel import adb
 
 from .domain import (
     Article,
+    ArticleImport,
     ArticleSource,
     ArticleSummary,
     PublicArticle,
     PublicArticleSummary,
+    PublicDefinition,
 )
 
 
@@ -45,6 +47,9 @@ async def read(owner: str, uid: str) -> Article | None:
     data["sources"] = [
         ArticleSource(**item) for item in json.loads(data["sources_json"])
     ]
+    data["imports"] = [
+        ArticleImport(**item) for item in json.loads(data.get("imports_json", "[]"))
+    ]
     return Article(**data)
 
 
@@ -64,6 +69,10 @@ async def save(owner: str, article: Article, fingerprint: str | None = None) -> 
         "title": article.title,
         "text": article.text,
         "revision": article.revision,
+        "imports_json": json.dumps(
+            [item.model_dump(mode="json") for item in article.imports],
+            ensure_ascii=False,
+        ),
         "sources_json": json.dumps(
             [source.model_dump(mode="json") for source in article.sources],
             ensure_ascii=False,
@@ -93,14 +102,22 @@ async def delete(owner: str, uid: str) -> None:
     )
 
 
-async def publish(owner: str, uid: str) -> None:
+async def publish(owner: str, uid: str, definitions: list[PublicDefinition]) -> None:
     """保存済みの本文のみを公開版へコピーする。素材は含めない."""
     await adb.cypher_query(
         "MATCH (a:Article {owner_id:$owner,uid:$uid}) "
         "SET a.published_title=a.title,a.published_text=a.text,"
         "a.published_revision=a.revision+1,a.revision=a.revision+1,"
+        "a.published_definitions_json=$definitions,"
         "a.published_at=timestamp(),a.updated=timestamp()",
-        {"owner": owner, "uid": uid},
+        {
+            "owner": owner,
+            "uid": uid,
+            "definitions": json.dumps(
+                [definition.model_dump() for definition in definitions],
+                ensure_ascii=False,
+            ),
+        },
     )
 
 
@@ -109,14 +126,19 @@ async def unpublish(owner: str, uid: str) -> None:
     await adb.cypher_query(
         "MATCH (a:Article {owner_id:$owner,uid:$uid}) "
         "SET a.revision=a.revision+1,a.updated=timestamp() "
-        "REMOVE a.published_title,a.published_text,a.published_revision,a.published_at",
+        "REMOVE a.published_title,a.published_text,a.published_revision,"
+        "a.published_at,a.published_definitions_json",
         {"owner": owner, "uid": uid},
     )
 
 
 def public_projection(*, with_text: bool) -> str:
     """公開レスポンスは許可した項目だけで構成する."""
-    text = ",text:a.published_text" if with_text else ""
+    text = (
+        ",text:a.published_text,definitions_json:a.published_definitions_json"
+        if with_text
+        else ""
+    )
     return (
         "a{.uid,title:a.published_title,.published_at,"
         "author_name:coalesce(u.display_name,u.username,'Tanbunismユーザー'),"
@@ -144,4 +166,8 @@ async def read_public(uid: str) -> PublicArticle | None:
         f"RETURN {public_projection(with_text=True)}",
         {"uid": uid},
     )
-    return PublicArticle(**rows[0][0]) if rows else None
+    if not rows:
+        return None
+    data = rows[0][0]
+    data["definitions"] = json.loads(data.pop("definitions_json") or "[]")
+    return PublicArticle(**data)

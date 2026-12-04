@@ -8,7 +8,8 @@ from fastapi import HTTPException
 from tanbun.config.transactions import atomic
 
 from . import repo
-from .domain import Article, ArticleUpdate, NewArticle
+from .domain import Article, ArticleUpdate, NewArticle, PublicDefinition
+from .imports import resolve_imports
 from .sources import resolve_sources
 
 
@@ -35,9 +36,11 @@ async def create(owner: str, draft: NewArticle) -> Article:
             return await read(owner, draft.uid)
         if len(await repo.list_articles(owner)) >= 200:  # noqa: PLR2004
             raise HTTPException(422, "Articleの上限は200件です。")
+        imports, _issues = await resolve_imports(owner, draft.text, draft.imports, [])
         article = Article(
-            **draft.model_dump(exclude={"sources"}),
+            **draft.model_dump(exclude={"sources", "imports"}),
             sources=await resolve_sources(owner, draft.sources, []),
+            imports=imports,
             revision=1,
             created=0,
             updated=0,
@@ -61,11 +64,18 @@ async def update(owner: str, uid: UUID, draft: ArticleUpdate) -> Article:
         await repo.lock_owner(owner)
         article = await read(owner, uid)
         check_revision(article, draft.revision)
+        imports, _issues = await resolve_imports(
+            owner,
+            draft.text,
+            draft.imports,
+            article.imports,
+        )
         updated = article.model_copy(
             update={
                 "title": draft.title,
                 "text": draft.text,
                 "sources": await resolve_sources(owner, draft.sources, article.sources),
+                "imports": imports,
                 "revision": article.revision + 1,
             },
         )
@@ -88,6 +98,7 @@ async def set_publication(
     revision: int,
     *,
     publish: bool,
+    include_imported_definitions: bool = False,
 ) -> Article:
     """保存・公開・取り下げを同じ所有者ロックとrevisionで直列化する."""
     async with atomic():
@@ -98,7 +109,21 @@ async def set_publication(
             if not article.text.strip():
                 raise HTTPException(422, "本文を入力して保存してから公開してください。")
             if article.published_revision != article.revision:
-                await repo.publish(owner, uid.hex)
+                definitions = (
+                    [
+                        PublicDefinition(
+                            alias=item.alias,
+                            name=definition.name,
+                            text=definition.text,
+                            resource_name=item.resource_name,
+                        )
+                        for item in article.imports
+                        for definition in item.definitions
+                    ]
+                    if include_imported_definitions
+                    else []
+                )
+                await repo.publish(owner, uid.hex, definitions)
         elif article.published_at is not None:
             await repo.unpublish(owner, uid.hex)
         return await read(owner, uid)
