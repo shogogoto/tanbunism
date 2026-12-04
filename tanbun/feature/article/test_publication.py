@@ -40,6 +40,7 @@ async def test_publication_is_explicit_and_never_exposes_sources_or_drafts(ac):
         "author_name",
         "author_username",
         "definitions",
+        "imports",
     }
     assert user.email not in published.text
     [summary] = (await ac.get("/articles/public")).json()

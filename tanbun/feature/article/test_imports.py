@@ -168,3 +168,13 @@ async def test_only_confirmed_referenced_definitions_are_published(ac):
         },
     ]
     assert "公開しない内容" not in str(public)
+    assert public["imports"] == [
+        {"alias": "A", "resource_id": str(resource.uid), "resource_name": "# 本"},
+    ]
+    updated = await ac.put(
+        path,
+        headers=headers,
+        json={"title": draft["title"], "text": "非公開の書き換え", "revision": 2},
+    )
+    assert updated.status_code == 200, updated.text
+    assert (await ac.get(f"/articles/public/{article['uid']}")).json() == public

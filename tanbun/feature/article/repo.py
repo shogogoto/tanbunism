@@ -4,14 +4,18 @@ import json
 
 from neomodel import adb
 
+from tanbun.feature.repo.search_text import q_text_match
+
 from .domain import (
     Article,
     ArticleImport,
     ArticleSource,
     ArticleSummary,
     PublicArticle,
+    PublicArticleSearch,
     PublicArticleSummary,
     PublicDefinition,
+    PublicImport,
 )
 
 
@@ -102,17 +106,27 @@ async def delete(owner: str, uid: str) -> None:
     )
 
 
-async def publish(owner: str, uid: str, definitions: list[PublicDefinition]) -> None:
+async def publish(
+    owner: str,
+    uid: str,
+    definitions: list[PublicDefinition],
+    imports: list[PublicImport],
+) -> None:
     """保存済みの本文のみを公開版へコピーする。素材は含めない."""
     await adb.cypher_query(
         "MATCH (a:Article {owner_id:$owner,uid:$uid}) "
         "SET a.published_title=a.title,a.published_text=a.text,"
         "a.published_revision=a.revision+1,a.revision=a.revision+1,"
         "a.published_definitions_json=$definitions,"
+        "a.published_imports_json=$imports,"
         "a.published_at=timestamp(),a.updated=timestamp()",
         {
             "owner": owner,
             "uid": uid,
+            "imports": json.dumps(
+                [item.model_dump(mode="json") for item in imports],
+                ensure_ascii=False,
+            ),
             "definitions": json.dumps(
                 [definition.model_dump() for definition in definitions],
                 ensure_ascii=False,
@@ -127,7 +141,7 @@ async def unpublish(owner: str, uid: str) -> None:
         "MATCH (a:Article {owner_id:$owner,uid:$uid}) "
         "SET a.revision=a.revision+1,a.updated=timestamp() "
         "REMOVE a.published_title,a.published_text,a.published_revision,"
-        "a.published_at,a.published_definitions_json",
+        "a.published_at,a.published_definitions_json,a.published_imports_json",
         {"owner": owner, "uid": uid},
     )
 
@@ -136,6 +150,7 @@ def public_projection(*, with_text: bool) -> str:
     """公開レスポンスは許可した項目だけで構成する."""
     text = (
         ",text:a.published_text,definitions_json:a.published_definitions_json"
+        ",imports_json:a.published_imports_json"
         if with_text
         else ""
     )
@@ -170,4 +185,22 @@ async def read_public(uid: str) -> PublicArticle | None:
         return None
     data = rows[0][0]
     data["definitions"] = json.loads(data.pop("definitions_json") or "[]")
+    data["imports"] = json.loads(data.pop("imports_json") or "[]")
     return PublicArticle(**data)
+
+
+async def search_public(query: str, limit: int, offset: int) -> PublicArticleSearch:
+    """下書きや引用を検索せず、公開本文とタイトルだけを照合する."""
+    title = q_text_match("toLower(a.published_title)", "toLower($q)")
+    text = q_text_match("toLower(a.published_text)", "toLower($q)")
+    rows, _ = await adb.cypher_query(
+        "MATCH (a:Article)-[:OWNED]->(u:User {is_active:true}) "
+        f"WHERE a.published_at IS NOT NULL AND ({title} OR {text}) "
+        f"RETURN {public_projection(with_text=False)} "
+        "ORDER BY a.published_at DESC,a.uid SKIP $offset LIMIT $limit",
+        {"q": query.strip(), "offset": offset, "limit": limit + 1},
+    )
+    return PublicArticleSearch(
+        data=[PublicArticleSummary(**row[0]) for row in rows[:limit]],
+        has_more=len(rows) > limit,
+    )

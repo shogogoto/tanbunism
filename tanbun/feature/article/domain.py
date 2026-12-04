@@ -151,7 +151,21 @@ class PublicArticle(PublicArticleSummary):
     """下書き・素材から独立した、公開操作時点の本文."""
 
     text: str
+    imports: list[PublicImport] = Field(default_factory=list)
     definitions: list[PublicDefinition] = Field(default_factory=list)
+
+
+class PublicImport(ImportRef):
+    """公開時に固定する出典リンク。私有の定義や素材は含まない."""
+
+    resource_name: str
+
+
+class PublicArticleSearch(BaseModel):
+    """公開版だけのページ分割された検索結果."""
+
+    data: list[PublicArticleSummary]
+    has_more: bool
 
 
 class PublicDefinition(BaseModel):

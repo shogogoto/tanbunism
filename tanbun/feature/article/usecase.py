@@ -8,7 +8,7 @@ from fastapi import HTTPException
 from tanbun.config.transactions import atomic
 
 from . import repo
-from .domain import Article, ArticleUpdate, NewArticle, PublicDefinition
+from .domain import Article, ArticleUpdate, NewArticle, PublicDefinition, PublicImport
 from .imports import resolve_imports
 from .sources import resolve_sources
 
@@ -108,22 +108,29 @@ async def set_publication(
         if publish:
             if not article.text.strip():
                 raise HTTPException(422, "本文を入力して保存してから公開してください。")
-            if article.published_revision != article.revision:
-                definitions = (
-                    [
-                        PublicDefinition(
-                            alias=item.alias,
-                            name=definition.name,
-                            text=definition.text,
-                            resource_name=item.resource_name,
-                        )
-                        for item in article.imports
-                        for definition in item.definitions
-                    ]
-                    if include_imported_definitions
-                    else []
+            definitions = (
+                [
+                    PublicDefinition(
+                        alias=item.alias,
+                        name=definition.name,
+                        text=definition.text,
+                        resource_name=item.resource_name,
+                    )
+                    for item in article.imports
+                    for definition in item.definitions
+                ]
+                if include_imported_definitions
+                else []
+            )
+            imports = [
+                PublicImport(
+                    alias=item.alias,
+                    resource_id=item.resource_id,
+                    resource_name=item.resource_name,
                 )
-                await repo.publish(owner, uid.hex, definitions)
+                for item in article.imports
+            ]
+            await repo.publish(owner, uid.hex, definitions, imports)
         elif article.published_at is not None:
             await repo.unpublish(owner, uid.hex)
         return await read(owner, uid)

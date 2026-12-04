@@ -17,6 +17,7 @@ from .domain import (
     ArticleUpdate,
     NewArticle,
     PublicArticle,
+    PublicArticleSearch,
     PublicArticleSummary,
     PublicationRequest,
     SourceRef,
@@ -50,6 +51,18 @@ async def list_public_articles(
     """ログイン不要の公開記事一覧。取り下げをキャッシュに残さない."""
     response.headers["Cache-Control"] = "no-store"
     return await repo.list_public(limit, offset)
+
+
+@router.get("/public/search")
+async def search_public_articles(
+    response: Response,
+    q: Annotated[str, Query(max_length=200)] = "",
+    limit: Annotated[int, Query(ge=1, le=100)] = 20,
+    offset: Annotated[int, Query(ge=0, le=100_000)] = 0,
+) -> PublicArticleSearch:
+    """匿名でも公開記事を検索できる。私有の下書きは検索しない."""
+    response.headers["Cache-Control"] = "no-store"
+    return await repo.search_public(q, limit, offset)
 
 
 @router.get("/public/{uid}")
